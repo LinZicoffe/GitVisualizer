@@ -10,11 +10,14 @@ public partial class MainViewModel : ObservableObject
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
     private readonly ICredentialStore _credentials;
+    private readonly IGitHubService _github;
 
     public MainViewModel(
         IDialogService dialogs,
         IGitService git,
         ICredentialStore credentials,
+        IGitHubService github,
+        GitHubLoginViewModel gitHubLogin,
         RepositorySidebarViewModel repositorySidebar,
         HistoryViewModel history,
         ChangesViewModel changes,
@@ -23,6 +26,8 @@ public partial class MainViewModel : ObservableObject
         _dialogs = dialogs;
         _git = git;
         _credentials = credentials;
+        _github = github;
+        GitHub = gitHubLogin;
         Sidebar = repositorySidebar;
         History = history;
         Changes = changes;
@@ -33,6 +38,7 @@ public partial class MainViewModel : ObservableObject
     public HistoryViewModel History { get; }
     public ChangesViewModel Changes { get; }
     public CommitDetailViewModel CommitDetail { get; }
+    public GitHubLoginViewModel GitHub { get; }
 
     [ObservableProperty] private RepositoryInfo? _repository;
     [ObservableProperty] private string _windowTitle = "Git 可视化";
@@ -305,6 +311,79 @@ public partial class MainViewModel : ObservableObject
         };
         dlg.ShowDialog();
         await RefreshAllAsync();
+    }
+
+    // ── GitHub 集成（账号登录 + 仓库管理）──
+
+    /// <summary>打开 GitHub 登录对话框。</summary>
+    [RelayCommand]
+    public async Task GitHubLoginAsync()
+    {
+        await GitHub.LoginViaDialogAsync();
+    }
+
+    /// <summary>登出 GitHub。</summary>
+    [RelayCommand]
+    public void GitHubSignOut()
+    {
+        if (_dialogs.Confirm("确认登出 GitHub？将清除本次会话的凭据。"))
+            GitHub.SignOut();
+    }
+
+    /// <summary>打开 GitHub 仓库浏览/创建/克隆对话框。</summary>
+    [RelayCommand]
+    public async Task OpenGitHubBrowserAsync()
+    {
+        if (!_github.IsAuthenticated)
+        {
+            var ok = await GitHub.LoginViaDialogAsync();
+            if (!ok) return;
+        }
+
+        var dlg = new GitHubBrowserWindow(
+            _github,
+            _dialogs,
+            CloneFromGitHubAsync)
+        {
+            Owner = System.Windows.Application.Current.Windows.OfType<System.Windows.Window>()
+                        .FirstOrDefault(w => w.IsActive) ?? System.Windows.Application.Current.MainWindow
+        };
+        dlg.ShowDialog();
+        await Task.CompletedTask;
+    }
+
+    /// <summary>从 GitHub 仓库克隆到本地（复用现有 Clone 逻辑）。</summary>
+    public async Task CloneFromGitHubAsync(GitHubRepository repo)
+    {
+        var dest = _dialogs.PickFolder($"选择克隆 {repo.Name} 到哪个父目录");
+        if (string.IsNullOrEmpty(dest)) return;
+
+        var targetPath = System.IO.Path.Combine(dest, repo.Name);
+        if (System.IO.Directory.Exists(targetPath)
+            && System.IO.Directory.EnumerateFileSystemEntries(targetPath).Any())
+        {
+            _dialogs.Error($"目标目录非空：{targetPath}");
+            return;
+        }
+
+        try
+        {
+            StatusText = $"正在从 GitHub 克隆 {repo.FullName}…";
+            IsBusy = true;
+            // 凭据已在登录时存入 store，Clone 走 LibGit2Sharp 时自动复用
+            var info = await Task.Run(() => _git.Clone(repo.CloneUrl, targetPath, repo.DefaultBranch, null));
+            Repository = info;
+            await RefreshAllAsync();
+            _dialogs.Inform($"克隆成功：{info.Path}");
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"克隆失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。</summary>

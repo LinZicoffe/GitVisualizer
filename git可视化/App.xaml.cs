@@ -38,9 +38,11 @@ public partial class App : Application
         services.AddSingleton<IDialogService, DialogService>();
         services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
         services.AddSingleton<IGitService, LibGit2GitService>();
+        services.AddSingleton<IGitHubService, GitHubService>();
 
         // ViewModel 层（所有 VM 通过构造注入 IGitService 和 IDialogService）
         services.AddSingleton<MainViewModel>();
+        services.AddSingleton<GitHubLoginViewModel>();
         services.AddSingleton<RepositorySidebarViewModel>();
         services.AddSingleton<HistoryViewModel>();
         services.AddSingleton<ChangesViewModel>();

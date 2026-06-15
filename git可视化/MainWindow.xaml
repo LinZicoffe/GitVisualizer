@@ -22,6 +22,19 @@
             <ui:TitleBar.Icon>
                 <ui:ImageIcon />
             </ui:TitleBar.Icon>
+            <ui:TitleBar.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <ui:Button Content="GitHub 仓库…" Appearance="Secondary"
+                               Command="{Binding OpenGitHubBrowserCommand}"
+                               ToolTip="浏览和管理 GitHub 上的仓库"
+                               Padding="10,2" Margin="0,0,6,0"/>
+                    <ui:Button Content="{Binding GitHub.LoginStatus}"
+                               Command="{Binding GitHubLoginCommand}"
+                               ToolTip="GitHub 登录 / 切换账号"
+                               Appearance="Secondary"
+                               Padding="10,2"/>
+                </StackPanel>
+            </ui:TitleBar.Header>
         </ui:TitleBar>
 
         <Menu Grid.Row="1" Background="Transparent" Padding="8,4">
@@ -33,6 +46,12 @@
                 <MenuItem Header="远程管理…(_M)" Command="{Binding OpenRemoteManagerCommand}" />
                 <Separator />
                 <MenuItem Header="刷新(_R)" Command="{Binding RefreshCommand}" InputGestureText="F5" />
+            </MenuItem>
+            <MenuItem Header="GitHub(_G)">
+                <MenuItem Header="登录…" Command="{Binding GitHubLoginCommand}" />
+                <MenuItem Header="仓库浏览…" Command="{Binding OpenGitHubBrowserCommand}" />
+                <Separator />
+                <MenuItem Header="登出" Command="{Binding GitHubSignOutCommand}" />
             </MenuItem>
             <MenuItem Header="分支(_B)">
                 <MenuItem Header="新建分支…" Command="{Binding Sidebar.CreateBranchCommand}" />
