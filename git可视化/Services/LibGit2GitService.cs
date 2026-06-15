@@ -5,7 +5,13 @@ namespace git可视化.Services;
 
 public sealed partial class LibGit2GitService : IGitService
 {
+    private readonly ICredentialStore _credentials;
     private Repository? _repo;
+
+    public LibGit2GitService(ICredentialStore credentials)
+    {
+        _credentials = credentials;
+    }
 
     public bool IsRepositoryOpen => _repo is not null;
 

@@ -9,10 +9,12 @@ public partial class MainViewModel : ObservableObject
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
+    private readonly ICredentialStore _credentials;
 
     public MainViewModel(
         IDialogService dialogs,
         IGitService git,
+        ICredentialStore credentials,
         RepositorySidebarViewModel repositorySidebar,
         HistoryViewModel history,
         ChangesViewModel changes,
@@ -20,6 +22,7 @@ public partial class MainViewModel : ObservableObject
     {
         _dialogs = dialogs;
         _git = git;
+        _credentials = credentials;
         Sidebar = repositorySidebar;
         History = history;
         Changes = changes;
@@ -202,6 +205,142 @@ public partial class MainViewModel : ObservableObject
     public void SelectCommit(CommitModel commit)
     {
         CommitDetail.Show(commit);
+    }
+
+    // ── 远程网络操作（迭代2）──
+
+    /// <summary>抓取远程仓库。在后台线程执行，进度更新到 StatusText。</summary>
+    public async Task FetchAsync(string remoteName, bool prune = false)
+    {
+        if (!_git.IsRepositoryOpen) return;
+
+        // 若是私有仓库，先在 UI 线程确保凭据就绪
+        await EnsureCredentialAsync(remoteName);
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<string>(msg => StatusText = msg);
+            await Task.Run(() => _git.Fetch(remoteName, prune, progress));
+            await RefreshAllAsync();
+            StatusText = $"已抓取 {remoteName}。";
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"抓取失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>拉取并合并当前分支。</summary>
+    public async Task PullAsync(PullMode mode = PullMode.Merge)
+    {
+        if (!_git.IsRepositoryOpen) return;
+
+        await EnsureCredentialForCurrentUpstreamAsync();
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<string>(msg => StatusText = msg);
+            await Task.Run(() => _git.Pull(mode, progress));
+            await RefreshAllAsync();
+            StatusText = "Pull 完成。";
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"Pull 失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>推送当前分支到指定远程。</summary>
+    public async Task PushAsync(string remoteName, string? branchName = null, bool force = false)
+    {
+        if (!_git.IsRepositoryOpen) return;
+        if (force && !_dialogs.ConfirmDanger(
+                $"将强制推送到 {remoteName}。远程历史可能被覆盖，且不可恢复。\n\n确认继续？"))
+            return;
+
+        await EnsureCredentialAsync(remoteName);
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<string>(msg => StatusText = msg);
+            await Task.Run(() => _git.Push(remoteName, branchName, force, progress));
+            await RefreshAllAsync();
+            StatusText = $"已推送至 {remoteName}。";
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"推送失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>打开远程管理对话框。</summary>
+    [RelayCommand]
+    public async Task OpenRemoteManagerAsync()
+    {
+        if (!_git.IsRepositoryOpen) return;
+        var dlg = new RemoteManagementWindow(
+            _git,
+            _dialogs,
+            r => FetchAsync(r),
+            r => PushAsync(r, branchName: null, force: false),
+            RefreshAllAsync)
+        {
+            Owner = System.Windows.Application.Current.Windows.OfType<System.Windows.Window>()
+                        .FirstOrDefault(w => w.IsActive) ?? System.Windows.Application.Current.MainWindow
+        };
+        dlg.ShowDialog();
+        await RefreshAllAsync();
+    }
+
+    /// <summary>确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。</summary>
+    private async Task EnsureCredentialAsync(string remoteName)
+    {
+        RemoteInfo? remote = null;
+        try { remote = _git.GetRemotes().FirstOrDefault(r => r.Name == remoteName); }
+        catch { /* 忽略读取失败 */ }
+
+        if (remote is null) return;
+        var host = LibGit2GitService.ExtractHost(remote.Url);
+        if (string.IsNullOrEmpty(host)) return;
+
+        if (_credentials.Get(host) is null)
+        {
+            var cred = _dialogs.PromptCredential(host, Environment.UserName);
+            if (cred is null) throw new GitServiceException("用户取消了凭据输入。");
+            _credentials.Set(host, new GitCredential(cred.Value.username, cred.Value.token));
+        }
+        await Task.CompletedTask;
+    }
+
+    /// <summary>当前分支的上游远程凭据（Pull 用）。</summary>
+    private async Task EnsureCredentialForCurrentUpstreamAsync()
+    {
+        string? upstreamRemote = null;
+        try
+        {
+            // 读取当前分支的 tracked remote 名 —— 借助 GetBranches
+            var head = _git.GetBranches().FirstOrDefault(b => b.IsHead);
+            upstreamRemote = head?.Upstream?.Split('/', StringSplitOptions.None).FirstOrDefault();
+        }
+        catch { /* 忽略 */ }
+
+        if (!string.IsNullOrEmpty(upstreamRemote))
+            await EnsureCredentialAsync(upstreamRemote);
     }
 }
 

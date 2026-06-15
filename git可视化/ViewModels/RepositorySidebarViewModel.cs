@@ -141,6 +141,64 @@ public partial class RepositorySidebarViewModel : ObservableObject
         }
     }
 
+    // ── 远程仓库管理 ──
+
+    [RelayCommand]
+    private async Task AddRemoteAsync()
+    {
+        if (!_git.IsRepositoryOpen) return;
+        var name = _dialogs.Prompt("远程名称（如 origin）：", "origin");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var url = _dialogs.Prompt("远程 URL（如 https://github.com/user/repo.git）：");
+        if (string.IsNullOrWhiteSpace(url)) return;
+        try
+        {
+            _git.AddRemote(name.Trim(), url.Trim());
+            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"添加远程失败：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveRemoteAsync(RemoteInfo? remote)
+    {
+        if (remote is null || !_git.IsRepositoryOpen) return;
+        if (!_dialogs.ConfirmDanger($"确认删除远程 {remote.Name}？相关 fetch/push 配置将一并移除。")) return;
+        try
+        {
+            _git.RemoveRemote(remote.Name);
+            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"删除远程失败：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task FetchRemoteAsync(RemoteInfo? remote)
+    {
+        if (remote is null || _parent is null) return;
+        await _parent.FetchAsync(remote.Name);
+    }
+
+    [RelayCommand]
+    private async Task PushRemoteAsync(RemoteInfo? remote)
+    {
+        if (remote is null || _parent is null) return;
+        await _parent.PushAsync(remote.Name, branchName: null, force: false);
+    }
+
+    [RelayCommand]
+    private async Task ManageRemotesAsync()
+    {
+        if (_parent is not null)
+            await _parent.OpenRemoteManagerAsync();
+    }
+
     private static void ReplaceAll<T>(ObservableCollection<T> target, IEnumerable<T> source)
     {
         target.Clear();

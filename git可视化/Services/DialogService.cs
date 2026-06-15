@@ -82,6 +82,15 @@ public sealed class DialogService : IDialogService
         return dlg.ShowDialog() == true ? (dlg.UserName, dlg.Email) : null;
     }
 
+    public (string username, string token)? PromptCredential(string host, string defaultUsername = "")
+    {
+        var dlg = new CredentialDialogWindow(host, defaultUsername)
+        {
+            Owner = ActiveWindow
+        };
+        return dlg.ShowDialog() == true ? (dlg.UserName, dlg.Token) : null;
+    }
+
     private sealed class Win32Window : System.Windows.Forms.IWin32Window
     {
         private readonly Window _w;

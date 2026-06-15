@@ -21,4 +21,7 @@ public interface IDialogService
     string? Prompt(string message, string defaultValue = "", string title = "输入");
 
     (string name, string email)? PromptIdentity(string defaultName, string defaultEmail);
+
+    /// <summary>弹出凭据输入对话框（用户名 + Token）。返回 null 表示用户取消。</summary>
+    (string username, string token)? PromptCredential(string host, string defaultUsername = "");
 }

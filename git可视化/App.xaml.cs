@@ -36,6 +36,7 @@ public partial class App : Application
 
         // 服务层
         services.AddSingleton<IDialogService, DialogService>();
+        services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
         services.AddSingleton<IGitService, LibGit2GitService>();
 
         // ViewModel 层（所有 VM 通过构造注入 IGitService 和 IDialogService）

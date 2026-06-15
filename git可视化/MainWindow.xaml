@@ -30,6 +30,8 @@
                 <MenuItem Header="克隆仓库…(_C)" Command="{Binding CloneRepositoryCommand}" />
                 <MenuItem Header="初始化新仓库…(_I)" Command="{Binding InitRepositoryCommand}" />
                 <Separator />
+                <MenuItem Header="远程管理…(_M)" Command="{Binding OpenRemoteManagerCommand}" />
+                <Separator />
                 <MenuItem Header="刷新(_R)" Command="{Binding RefreshCommand}" InputGestureText="F5" />
             </MenuItem>
             <MenuItem Header="分支(_B)">

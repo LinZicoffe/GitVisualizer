@@ -83,9 +83,35 @@ public interface IGitService : IDisposable
     /// <summary>指定提交相对于其父提交的改动。首次提交则与空树比较。</summary>
     IReadOnlyList<DiffEntryModel> DiffCommitVsParent(string sha);
 
-    // —— 远程（迭代1仅提供只读列举，迭代2补 fetch/pull/push）——
+    // —— 远程管理（迭代2）——
 
     IReadOnlyList<RemoteInfo> GetRemotes();
+
+    /// <summary>添加远程仓库（git remote add）。</summary>
+    void AddRemote(string name, string url);
+
+    /// <summary>删除远程仓库（git remote remove）。</summary>
+    void RemoveRemote(string name);
+
+    /// <summary>重命名远程仓库（git remote rename）。</summary>
+    void RenameRemote(string oldName, string newName);
+
+    /// <summary>修改远程仓库 URL（git remote set-url）。isPushUrl=true 时仅改 push url。</summary>
+    void SetRemoteUrl(string name, string url, bool isPushUrl = false);
+
+    // —— 网络传输（迭代2）——
+
+    /// <summary>抓取远程（git fetch）。prune=true 时清理已删除的远程分支。</summary>
+    void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null);
+
+    /// <summary>拉取并合并当前分支（git pull）。mode 决定合并/变基策略。</summary>
+    void Pull(PullMode mode = PullMode.Merge, IProgress<string>? progress = null);
+
+    /// <summary>
+    /// 推送当前分支到远程（git push）。
+    /// branchName 为空时推送当前分支到其 upstream；force=true 强制推送。
+    /// </summary>
+    void Push(string remoteName, string? branchName = null, bool force = false, IProgress<string>? progress = null);
 
     // —— 标签 ——
 
@@ -123,6 +149,9 @@ public interface IGitService : IDisposable
 public enum ResetMode { Soft, Mixed, Hard, Keep }
 
 public enum ConfigurationLevel { Local, Global, System }
+
+/// <summary>拉取策略：Merge=合并（默认），Rebase=变基。</summary>
+public enum PullMode { Merge, Rebase }
 
 public sealed class RemoteInfo
 {
