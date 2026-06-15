@@ -1,0 +1,172 @@
+<UserControl x:Class="git可视化.Views.ChangesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Background="{DynamicResource ControlFillColorDefaultBrush}">
+    <Grid Margin="12,8,12,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="280"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="*" MinWidth="280"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="*" MinWidth="280"/>
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Grid.Column="0">
+            <TextBlock DockPanel.Dock="Top" Text="未跟踪" FontWeight="SemiBold" Margin="0,0,0,4" Opacity="0.8"/>
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <ui:Button Content="全部暂存" Appearance="Primary" Command="{Binding StageAllCommand}" Margin="0,0,4,0"/>
+                <ui:Button Content="清理未跟踪" Appearance="Caution" Command="{Binding CleanUntrackedCommand}"/>
+            </DockPanel>
+            <ListBox ItemsSource="{Binding Untracked}" SelectedItem="{Binding SelectedUnstaged}" Background="Transparent" BorderThickness="0">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Padding" Value="6,2"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{Binding Group, Converter={StaticResource KindBrush}}"
+                                    CornerRadius="3" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Group, Converter={StaticResource KindGlyph}}"
+                                           Foreground="White" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Path}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="暂存" Command="{Binding StageCommand}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+        </DockPanel>
+
+        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+        <DockPanel Grid.Column="2">
+            <TextBlock DockPanel.Dock="Top" Text="已修改 (未暂存)" FontWeight="SemiBold" Margin="0,0,0,4" Opacity="0.8"/>
+            <ListBox ItemsSource="{Binding Unstaged}" SelectedItem="{Binding SelectedUnstaged}" Background="Transparent" BorderThickness="0">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Padding" Value="6,2"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{Binding Group, Converter={StaticResource KindBrush}}"
+                                    CornerRadius="3" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Group, Converter={StaticResource KindGlyph}}"
+                                           Foreground="White" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Path}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <ui:Button Grid.Column="2" Appearance="Secondary" Padding="6,2"
+                                       Content="丢弃" ToolTip="丢弃工作区改动（不可恢复）"
+                                       Command="{Binding DataContext.DiscardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                       CommandParameter="{Binding}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="暂存" Command="{Binding StageCommand}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+        </DockPanel>
+
+        <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+        <DockPanel Grid.Column="4">
+            <TextBlock DockPanel.Dock="Top" Text="已暂存" FontWeight="SemiBold" Margin="0,0,0,4" Opacity="0.8"/>
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <ui:Button Content="取消全部暂存" Appearance="Secondary" Command="{Binding UnstageAllCommand}"/>
+            </DockPanel>
+            <ListBox ItemsSource="{Binding Staged}" SelectedItem="{Binding SelectedStaged}" Background="Transparent" BorderThickness="0">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Padding" Value="6,2"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{Binding Group, Converter={StaticResource KindBrush}}"
+                                    CornerRadius="3" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Group, Converter={StaticResource KindGlyph}}"
+                                           Foreground="White" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Path}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="取消暂存" Command="{Binding UnstageCommand}"
+                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+        </DockPanel>
+
+        <!-- 提交面板 -->
+        <Border Grid.Row="1" Grid.ColumnSpan="5" Background="{DynamicResource ControlElevationBorderBrush}"
+                CornerRadius="6" Padding="10,8" Margin="0,6,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <ui:TextBox Grid.Column="0" Grid.Row="0"
+                            PlaceholderText="提交信息 (Commit Message)"
+                            Text="{Binding CommitMessage, UpdateSourceTrigger=PropertyChanged}"
+                            VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <StackPanel Grid.Column="1" Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox Content="Amend" IsChecked="{Binding Amend}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <CheckBox Content="允许空提交" IsChecked="{Binding AllowEmpty}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <ui:Button Grid.Column="2" Grid.Row="0" Content="暂存全部" Appearance="Secondary"
+                           Command="{Binding StageAllCommand}" Width="90" Margin="0,0,8,0"/>
+                <ui:Button Grid.Column="3" Grid.Row="0" Content="提交" Appearance="Primary"
+                           Command="{Binding CommitCommand}" Width="80"/>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="4"
+                           Text="{Binding PendingCount, StringFormat='{}共 {0} 个变动'}"
+                           Opacity="0.5" FontSize="11" Margin="0,4,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

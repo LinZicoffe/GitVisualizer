@@ -1,0 +1,96 @@
+﻿<ui:FluentWindow x:Class="git可视化.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:views="clr-namespace:git可视化.Views"
+                 Title="{Binding WindowTitle}"
+                 Width="1280" Height="820"
+                 MinWidth="960" MinHeight="600"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="{Binding WindowTitle}">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <Menu Grid.Row="1" Background="Transparent" Padding="8,4">
+            <MenuItem Header="文件(_F)">
+                <MenuItem Header="打开仓库…(_O)" Command="{Binding OpenRepositoryCommand}" />
+                <MenuItem Header="克隆仓库…(_C)" Command="{Binding CloneRepositoryCommand}" />
+                <MenuItem Header="初始化新仓库…(_I)" Command="{Binding InitRepositoryCommand}" />
+                <Separator />
+                <MenuItem Header="刷新(_R)" Command="{Binding RefreshCommand}" InputGestureText="F5" />
+            </MenuItem>
+            <MenuItem Header="分支(_B)">
+                <MenuItem Header="新建分支…" Command="{Binding Sidebar.CreateBranchCommand}" />
+            </MenuItem>
+            <MenuItem Header="工具(_T)">
+                <MenuItem Header="设置（迭代2实现）" IsEnabled="False" />
+            </MenuItem>
+            <MenuItem Header="帮助(_H)">
+                <MenuItem Header="关于 Git 可视化" Click="About_Click" />
+            </MenuItem>
+        </Menu>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" MinWidth="220" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="400" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="420" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+
+            <views:SidebarView Grid.Column="0" DataContext="{Binding Sidebar}" />
+
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource ControlElevationBorderBrush}" />
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="3*" MinHeight="200" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="160" />
+                </Grid.RowDefinitions>
+                <views:HistoryView Grid.Row="0" DataContext="{Binding History}" />
+                <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="{DynamicResource ControlElevationBorderBrush}" />
+                <views:ChangesView Grid.Row="2" DataContext="{Binding Changes}" />
+            </Grid>
+
+            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource ControlElevationBorderBrush}" />
+
+            <views:CommitDetailView Grid.Column="4" DataContext="{Binding CommitDetail}" />
+        </Grid>
+
+        <StatusBar Grid.Row="3" Background="{DynamicResource ControlElevationBorderBrush}" Padding="12,4">
+            <StatusBarItem>
+                <TextBlock Text="{Binding StatusText}" />
+            </StatusBarItem>
+        </StatusBar>
+
+        <Border Grid.RowSpan="4"
+                Background="{DynamicResource ApplicationBackgroundBrush}"
+                Visibility="{Binding HasRepository, Converter={StaticResource Bool2Vis}, ConverterParameter=Invert}">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
+                <ui:SymbolIcon Symbol="BranchFork24" FontSize="68" HorizontalAlignment="Center" Opacity="0.5" />
+                <TextBlock Text="未打开仓库" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
+                <TextBlock Text="选择下方任意操作开始使用 Git 可视化程序" Opacity="0.7" HorizontalAlignment="Center" Margin="0,0,0,24" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <ui:Button Content="打开仓库" Appearance="Primary" Command="{Binding OpenRepositoryCommand}" Margin="0,0,8,0" />
+                    <ui:Button Content="克隆" Command="{Binding CloneRepositoryCommand}" Margin="0,0,8,0" />
+                    <ui:Button Content="初始化" Command="{Binding InitRepositoryCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>
