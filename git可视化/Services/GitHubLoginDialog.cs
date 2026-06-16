@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using Grid = System.Windows.Controls.Grid;
 
 namespace git可视化.Services;
 
@@ -18,16 +17,17 @@ public sealed class GitHubLoginDialog : Window
     {
         Title = "GitHub 登录";
         Width = 480;
-        Height = 300;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
+        // 高度根据内容自适应，避免固定高度下控件被截断或重叠
+        SizeToContent = SizeToContent.Height;
 
         var info = new TextBlock
         {
             Text = "请粘贴 GitHub Personal Access Token（需 repo 权限）。\n" +
                    "Token 仅在本次会话内存中保存，退出程序即清除。",
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(16, 12, 16, 4),
+            Margin = new Thickness(16, 16, 16, 4),
             Opacity = 0.85
         };
 
@@ -49,7 +49,7 @@ public sealed class GitHubLoginDialog : Window
         };
         _tokenBox = new PasswordBox
         {
-            Margin = new Thickness(16, 24, 16, 8),
+            Margin = new Thickness(16, 4, 16, 12),
             FontSize = 14
         };
 
@@ -58,9 +58,6 @@ public sealed class GitHubLoginDialog : Window
             Content = "验证并登录",
             Width = 110,
             Height = 32,
-            Margin = new Thickness(0, 0, 12, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsDefault = true
         };
         okBtn.Click += (_, _) =>
@@ -79,20 +76,33 @@ public sealed class GitHubLoginDialog : Window
             Content = "取消",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 130, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsCancel = true
         };
 
-        var grid = new Grid();
-        grid.Children.Add(info);
-        grid.Children.Add(link);
-        grid.Children.Add(label);
-        grid.Children.Add(_tokenBox);
-        grid.Children.Add(okBtn);
-        grid.Children.Add(cancelBtn);
-        Content = grid;
+        // 按钮区：右对齐水平排列，停靠在底部
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(16, 0, 16, 16)
+        };
+        cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+        buttonRow.Children.Add(cancelBtn);
+        buttonRow.Children.Add(okBtn);
+
+        // 用 DockPanel：按钮区固定在底部，主内容垂直流式排列（不重叠）
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(buttonRow, Dock.Bottom);
+        dock.Children.Add(buttonRow);
+
+        var content = new StackPanel();
+        content.Children.Add(info);
+        content.Children.Add(link);
+        content.Children.Add(label);
+        content.Children.Add(_tokenBox);
+        dock.Children.Add(content);
+
+        Content = dock;
 
         Loaded += (_, _) => _tokenBox.Focus();
     }
