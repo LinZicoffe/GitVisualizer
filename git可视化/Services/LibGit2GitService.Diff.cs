@@ -8,72 +8,90 @@ public sealed partial class LibGit2GitService
 {
     public IReadOnlyList<DiffEntryModel> DiffWorkdirVsIndex()
     {
-        var repo = Repo;
-        var changes = repo.Diff.Compare<TreeChanges>();
-        var patch = repo.Diff.Compare<Patch>();
-        return BuildDiffEntries(changes, patch);
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            var changes = repo.Diff.Compare<TreeChanges>();
+            var patch = repo.Diff.Compare<Patch>();
+            return BuildDiffEntries(changes, patch);
+        }
     }
 
     public IReadOnlyList<DiffEntryModel> DiffIndexVsHead()
     {
-        var repo = Repo;
-        var headTree = repo.Head.Tip?.Tree;
-        if (headTree is null) return DiffWorkdirVsIndex();
-        var changes = repo.Diff.Compare<TreeChanges>(headTree, DiffTargets.Index);
-        var patch = repo.Diff.Compare<Patch>(headTree, DiffTargets.Index);
-        return BuildDiffEntries(changes, patch);
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            var headTree = repo.Head.Tip?.Tree;
+            if (headTree is null) return DiffWorkdirVsIndex();
+            var changes = repo.Diff.Compare<TreeChanges>(headTree, DiffTargets.Index);
+            var patch = repo.Diff.Compare<Patch>(headTree, DiffTargets.Index);
+            return BuildDiffEntries(changes, patch);
+        }
     }
 
     public IReadOnlyList<DiffEntryModel> DiffWorkdirVsHead()
     {
-        var repo = Repo;
-        var headTree = repo.Head.Tip?.Tree;
-        if (headTree is null) return DiffWorkdirVsIndex();
-        var changes = repo.Diff.Compare<TreeChanges>(headTree, DiffTargets.WorkingDirectory);
-        var patch = repo.Diff.Compare<Patch>(headTree, DiffTargets.WorkingDirectory);
-        return BuildDiffEntries(changes, patch);
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            var headTree = repo.Head.Tip?.Tree;
+            if (headTree is null) return DiffWorkdirVsIndex();
+            var changes = repo.Diff.Compare<TreeChanges>(headTree, DiffTargets.WorkingDirectory);
+            var patch = repo.Diff.Compare<Patch>(headTree, DiffTargets.WorkingDirectory);
+            return BuildDiffEntries(changes, patch);
+        }
     }
 
     public IReadOnlyList<DiffEntryModel> DiffCommits(string oldSha, string newSha)
     {
-        var repo = Repo;
-        var oldCommit = repo.Lookup<Commit>(oldSha) ?? throw new GitServiceException($"找不到提交 {oldSha}");
-        var newCommit = repo.Lookup<Commit>(newSha) ?? throw new GitServiceException($"找不到提交 {newSha}");
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            var oldCommit = repo.Lookup<Commit>(oldSha) ?? throw new GitServiceException($"找不到提交 {oldSha}");
+            var newCommit = repo.Lookup<Commit>(newSha) ?? throw new GitServiceException($"找不到提交 {newSha}");
 
-        var changes = repo.Diff.Compare<TreeChanges>(oldCommit.Tree, newCommit.Tree);
-        var patch = repo.Diff.Compare<Patch>(oldCommit.Tree, newCommit.Tree);
-        return BuildDiffEntries(changes, patch);
+            var changes = repo.Diff.Compare<TreeChanges>(oldCommit.Tree, newCommit.Tree);
+            var patch = repo.Diff.Compare<Patch>(oldCommit.Tree, newCommit.Tree);
+            return BuildDiffEntries(changes, patch);
+        }
     }
 
     public IReadOnlyList<DiffEntryModel> DiffCommitVsParent(string sha)
     {
-        var repo = Repo;
-        var commit = repo.Lookup<Commit>(sha) ?? throw new GitServiceException($"找不到提交 {sha}");
-
-        var parents = commit.Parents.ToList();
-        if (parents.Count == 0)
+        lock (_repoLock)
         {
-            var changes = repo.Diff.Compare<TreeChanges>(null, commit.Tree);
-            var patch = repo.Diff.Compare<Patch>(null, commit.Tree);
-            return BuildDiffEntries(changes, patch);
-        }
+            var repo = Repo;
+            var commit = repo.Lookup<Commit>(sha) ?? throw new GitServiceException($"找不到提交 {sha}");
 
-        return DiffCommits(parents[0].Sha, sha);
+            var parents = commit.Parents.ToList();
+            if (parents.Count == 0)
+            {
+                var changes = repo.Diff.Compare<TreeChanges>(null, commit.Tree);
+                var patch = repo.Diff.Compare<Patch>(null, commit.Tree);
+                return BuildDiffEntries(changes, patch);
+            }
+
+            return DiffCommits(parents[0].Sha, sha);
+        }
     }
 
     public IReadOnlyList<RemoteInfo> GetRemotes()
     {
-        var repo = Repo;
-        return repo.Network.Remotes
-            .Select(r => new RemoteInfo
-            {
-                Name = r.Name,
-                Url = r.Url ?? string.Empty,
-                PushUrl = r.PushUrl ?? r.Url ?? string.Empty,
-                FetchRefSpecs = r.FetchRefSpecs.Select(s => s.Specification).ToList(),
-                PushRefSpecs = r.PushRefSpecs.Select(s => s.Specification).ToList()
-            })
-            .ToList();
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            return repo.Network.Remotes
+                .Select(r => new RemoteInfo
+                {
+                    Name = r.Name,
+                    Url = r.Url ?? string.Empty,
+                    PushUrl = r.PushUrl ?? r.Url ?? string.Empty,
+                    FetchRefSpecs = r.FetchRefSpecs.Select(s => s.Specification).ToList(),
+                    PushRefSpecs = r.PushRefSpecs.Select(s => s.Specification).ToList()
+                })
+                .ToList();
+        }
     }
 
     private static List<DiffEntryModel> BuildDiffEntries(TreeChanges changes, Patch patch)

@@ -4,28 +4,43 @@ namespace GitVisualizer.Models;
 public sealed class CommitModel
 {
     public string Sha { get; init; } = string.Empty;
-    public string ShaShort => Sha.Length >= 7 ? Sha[..7] : Sha;
+
+    private string? _shaShort;
+    /// <summary>短 SHA（前 7 位）。GetHistory 在构造时预算；未预算时回退计算。</summary>
+    public string ShaShort
+    {
+        get => _shaShort ?? (Sha.Length >= 7 ? Sha[..7] : Sha);
+        init => _shaShort = value;
+    }
 
     public string Message { get; init; } = string.Empty;
 
-    /// <summary>提交标题（首行）。</summary>
+    private string? _title;
+    /// <summary>提交标题（首行）。GetHistory 在构造时预算；未预算时回退计算。</summary>
     public string Title
     {
-        get
-        {
-            var nl = Message.IndexOf('\n');
-            return nl < 0 ? Message : Message[..nl].TrimEnd();
-        }
+        get => _title ?? FirstLine();
+        init => _title = value;
     }
 
-    /// <summary>提交正文（标题之后的描述）。</summary>
+    private string? _body;
+    /// <summary>提交正文（标题之后的描述）。GetHistory 在构造时预算；未预算时回退计算。</summary>
     public string Body
     {
-        get
-        {
-            var nl = Message.IndexOf('\n');
-            return nl < 0 ? string.Empty : Message[(nl + 1)..].TrimStart();
-        }
+        get => _body ?? BodyAfterTitle();
+        init => _body = value;
+    }
+
+    private string FirstLine()
+    {
+        var nl = Message.IndexOf('\n');
+        return nl < 0 ? Message : Message[..nl].TrimEnd();
+    }
+
+    private string BodyAfterTitle()
+    {
+        var nl = Message.IndexOf('\n');
+        return nl < 0 ? string.Empty : Message[(nl + 1)..].TrimStart();
     }
 
     public string AuthorName { get; init; } = string.Empty;

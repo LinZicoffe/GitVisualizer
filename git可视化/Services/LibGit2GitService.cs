@@ -1,3 +1,4 @@
+using GitVisualizer.Helpers;
 using GitVisualizer.Models;
 using LibGit2Sharp;
 
@@ -6,6 +7,16 @@ namespace GitVisualizer.Services;
 public sealed partial class LibGit2GitService : IGitService
 {
     private readonly ICredentialStore _credentials;
+
+    /// <summary>
+    /// libgit2 的 <see cref="Repository"/> 实例非线程安全。本服务为 DI 单例，后台刷新（Task.Run）
+    /// 与 UI 线程操作、Fetch/Pull/Push 可能并发访问同一 <c>_repo</c>，会导致崩溃/索引损坏/脏读。
+    /// 此锁串行化所有对 <c>_repo</c> 的访问。
+    /// <para>选用 <see cref="Monitor"/>（lock）而非 <see cref="SemaphoreSlim"/>：Monitor 可重入，
+    /// 内部调用链（Open→Close/Summarize、DiffCommitVsParent→DiffCommits、Init→Open）同线程再次进入不会死锁。</para>
+    /// </summary>
+    private readonly object _repoLock = new();
+
     private Repository? _repo;
 
     public LibGit2GitService(ICredentialStore credentials)
@@ -26,16 +37,25 @@ public sealed partial class LibGit2GitService : IGitService
         if (resolved is null || !Repository.IsValid(resolved))
             throw new GitServiceException($"路径不是有效的 Git 仓库：{path}");
 
-        Close();
-        try { _repo = new Repository(resolved); }
-        catch (Exception ex) when (ex is not GitServiceException)
+        lock (_repoLock)
         {
-            throw new GitServiceException($"打开仓库失败：{ex.Message}", ex);
+            CloseCore();
+            try { _repo = new Repository(resolved); }
+            catch (Exception ex) when (ex is not GitServiceException)
+            {
+                throw new GitServiceException($"打开仓库失败：{ex.Message}", ex);
+            }
+            return Summarize();
         }
-        return Summarize();
     }
 
     public void Close()
+    {
+        lock (_repoLock) CloseCore();
+    }
+
+    /// <summary>关闭并释放当前 _repo（调用方必须已持有 <see cref="_repoLock"/>）。</summary>
+    private void CloseCore()
     {
         _repo?.Dispose();
         _repo = null;
@@ -60,8 +80,8 @@ public sealed partial class LibGit2GitService : IGitService
 
     public RepositoryInfo Clone(string sourceUrl, string destPath, string? branch = null, int? depth = null, IProgress<string>? progress = null)
     {
-        if (string.IsNullOrWhiteSpace(sourceUrl))
-            throw new GitServiceException("克隆源 URL 不能为空。");
+        // P0-B：克隆源 URL 安全校验（拒绝明文 HTTP 与内嵌凭据），防止 PAT 泄漏
+        ValidateRemoteUrl(sourceUrl);
         if (string.IsNullOrWhiteSpace(destPath))
             throw new GitServiceException("克隆目标路径不能为空。");
 
@@ -82,7 +102,10 @@ public sealed partial class LibGit2GitService : IGitService
         try { Repository.Clone(sourceUrl, destPath, opts); }
         catch (Exception ex) when (ex is not GitServiceException)
         {
-            throw new GitServiceException($"克隆失败：{ex.Message}", ex);
+            // P0-B：克隆失败清理半成品目录，避免下次克隆被「目标目录非空」拦截；
+            // 错误消息中脱敏 URL（sourceUrl 可能被误填为含 token 的形式）。
+            TryDeleteDirectory(destPath);
+            throw new GitServiceException($"克隆失败：{UrlHelper.RedactUrl(ex.Message)}", ex);
         }
 
         return Open(destPath);
@@ -91,6 +114,24 @@ public sealed partial class LibGit2GitService : IGitService
     public void Dispose() => Close();
 
     private Repository Repo => _repo ?? throw new GitNoRepositoryOpenException();
+
+    /// <summary>校验远程 URL：非空 + HTTPS-only/本地路径 + 无内嵌 userinfo。统一抛 <see cref="GitServiceException"/>。</summary>
+    private static void ValidateRemoteUrl(string url)
+    {
+        try { UrlHelper.EnsureSafeRemoteUrl(url); }
+        catch (ArgumentException ex) { throw new GitServiceException(ex.Message, ex); }
+    }
+
+    /// <summary>尽力删除目录，清理失败不抛出（避免掩盖原始操作错误）。</summary>
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(path))
+                System.IO.Directory.Delete(path, recursive: true);
+        }
+        catch { /* 清理失败不影响原始异常的传播 */ }
+    }
 
     private static string? ResolveRepositoryPath(string path)
     {

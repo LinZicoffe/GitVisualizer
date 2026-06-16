@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using GitVisualizer.Helpers;
 using GitVisualizer.Models;
 using GitVisualizer.Services;
 
@@ -220,7 +221,9 @@ public partial class MainViewModel : ObservableObject
 
     public void SelectCommit(CommitModel commit)
     {
-        CommitDetail.Show(commit);
+        // 属性变更回调（OnSelectedCommitChanged）为同步触发，无法 await；
+        // 此处 fire-and-forget 触发异步加载，竞态防护与异常处理在 ShowAsync 内完成（_showToken）。
+        _ = CommitDetail.ShowAsync(commit);
     }
 
     // ── 远程网络操作（迭代2）──
@@ -380,16 +383,21 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。</summary>
-    private async Task EnsureCredentialAsync(string remoteName)
+    /// <summary>
+    /// 确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。
+    /// 方法体内均为同步逻辑（读 remote、弹模态框），无 await，故以返回 Task 的同步形式实现，
+    /// 避免无意义的 <c>async/await Task.CompletedTask</c> 死代码。
+    /// </summary>
+    private Task EnsureCredentialAsync(string remoteName)
     {
         RemoteInfo? remote = null;
         try { remote = _git.GetRemotes().FirstOrDefault(r => r.Name == remoteName); }
-        catch { /* 忽略读取失败 */ }
+        catch (GitServiceException) { /* 仓库未就绪：跳过凭据预取，不阻塞后续网络操作 */ }
 
-        if (remote is null) return;
-        var host = LibGit2GitService.ExtractHost(remote.Url);
-        if (string.IsNullOrEmpty(host)) return;
+        if (remote is null) return Task.CompletedTask;
+        // 通过 UrlHelper 解析 host，而非依赖具体类 LibGit2GitService（DIP）。
+        var host = UrlHelper.ExtractHost(remote.Url);
+        if (string.IsNullOrEmpty(host)) return Task.CompletedTask;
 
         if (_credentials.Get(host) is null)
         {
@@ -397,11 +405,11 @@ public partial class MainViewModel : ObservableObject
             if (cred is null) throw new GitServiceException("用户取消了凭据输入。");
             _credentials.Set(host, new GitCredential(cred.Value.username, cred.Value.token));
         }
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     /// <summary>当前分支的上游远程凭据（Pull 用）。</summary>
-    private async Task EnsureCredentialForCurrentUpstreamAsync()
+    private Task EnsureCredentialForCurrentUpstreamAsync()
     {
         string? upstreamRemote = null;
         try
@@ -410,10 +418,11 @@ public partial class MainViewModel : ObservableObject
             var head = _git.GetBranches().FirstOrDefault(b => b.IsHead);
             upstreamRemote = head?.Upstream?.Split('/', StringSplitOptions.None).FirstOrDefault();
         }
-        catch { /* 忽略 */ }
+        catch (GitServiceException) { /* 仓库未就绪：跳过 */ }
 
-        if (!string.IsNullOrEmpty(upstreamRemote))
-            await EnsureCredentialAsync(upstreamRemote);
+        return string.IsNullOrEmpty(upstreamRemote)
+            ? Task.CompletedTask
+            : EnsureCredentialAsync(upstreamRemote);
     }
 }
 

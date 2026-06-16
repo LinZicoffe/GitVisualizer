@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "cwm-roslyn-navigator": {
+      "command": "cwm-roslyn-navigator",
+      "args": ["--solution", "git可视化.sln"],
+      "env": {}
+    }
+  }
+}

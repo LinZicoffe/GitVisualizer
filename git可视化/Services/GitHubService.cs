@@ -10,7 +10,7 @@ namespace GitVisualizer.Services;
 /// GitHub REST API 的 HttpClient 实现。
 /// PAT 登录后写入 <see cref="ICredentialStore"/>（host=github.com），供 LibGit2Sharp Push/Fetch 复用。
 /// </summary>
-public sealed class GitHubService : IGitHubService
+public sealed class GitHubService : IGitHubService, IDisposable
 {
     private const string Host = "github.com";
     private const string ApiBase = "https://api.github.com";
@@ -128,8 +128,13 @@ public sealed class GitHubService : IGitHubService
             CaptureRateLimit(resp);
             return resp.IsSuccessStatusCode;
         }
-        catch { return false; }
+        // 仅吞网络层故障（无网络/超时）——视为不可达返回 false；
+        // 其他异常（含意外的协议错误）向上抛，避免掩盖真实问题。
+        catch (HttpRequestException) { return false; }
+        catch (TaskCanceledException) { return false; }
     }
+
+    public void Dispose() => _http.Dispose();
 
     // ── 辅助 ──
 
@@ -160,13 +165,22 @@ public sealed class GitHubService : IGitHubService
                 $"GitHub 返回 {(int)resp.StatusCode}：{ExtractMessage(body)}");
     }
 
+    /// <summary>
+    /// 从错误响应体提取 message 字段。失败时返回固定文案而非原始 body——
+    /// body 可能过大或含意外内容，不应直接回显到弹窗。
+    /// </summary>
     private static string ExtractMessage(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
-            return doc.RootElement.TryGetProperty("message", out var msg) ? msg.GetString() ?? body : body;
+            if (doc.RootElement.TryGetProperty("message", out var msg))
+                return msg.GetString() ?? "GitHub 返回未知错误。";
+            return "GitHub 返回未知错误。";
         }
-        catch { return body; }
+        catch
+        {
+            return "GitHub 返回了无法解析的响应。";
+        }
     }
 }

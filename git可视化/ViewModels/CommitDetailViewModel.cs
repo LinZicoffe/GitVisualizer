@@ -10,6 +10,9 @@ public partial class CommitDetailViewModel : ObservableObject
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
 
+    /// <summary>选择令牌：用户快速切换提交时，令旧的后台 diff 结果失效，避免覆盖较新的选择。</summary>
+    private int _showToken;
+
     public CommitDetailViewModel(IDialogService dialogs, IGitService git)
     {
         _dialogs = dialogs;
@@ -23,29 +26,46 @@ public partial class CommitDetailViewModel : ObservableObject
     [ObservableProperty] private string _statsText = string.Empty;
     [ObservableProperty] private string _refsText = string.Empty;
 
-    public void Show(CommitModel commit)
+    /// <summary>
+    /// 显示提交详情：CommitModel / Refs 立即呈现，Diff 在后台线程计算（含 Patch 全量解析），
+    /// 避免选中大提交时冻结 UI（违反「Git I/O 绝不在 UI 线程」约定）。
+    /// </summary>
+    public async Task ShowAsync(CommitModel commit)
     {
+        var token = ++_showToken;
         Commit = commit;
+        RefsText = commit.Refs.Count > 0 ? string.Join(", ", commit.Refs) : string.Empty;
+        StatsText = "加载中…";
+        Changes.Clear();
+        CurrentDiffLines.Clear();
+        SelectedFile = null;
+
         if (!_git.IsRepositoryOpen) return;
 
+        IReadOnlyList<DiffEntryModel> diffs;
         try
         {
-            var diffs = _git.DiffCommitVsParent(commit.Sha);
-            Changes = new ObservableCollection<DiffEntryModel>(diffs);
-            int added = diffs.Sum(d => d.LinesAdded);
-            int deleted = diffs.Sum(d => d.LinesDeleted);
-            StatsText = $"{diffs.Count} 文件 · +{added} / -{deleted}";
-            RefsText = commit.Refs.Count > 0 ? string.Join(", ", commit.Refs) : string.Empty;
-
-            if (Changes.Count > 0)
-                SelectFile(Changes[0]);
-            else
-                CurrentDiffLines.Clear();
+            // Phase 1：后台线程跑 Diff（含 Patch 全量解析），避免冻结 UI
+            diffs = await Task.Run(() => _git.DiffCommitVsParent(commit.Sha));
         }
         catch (Exception ex)
         {
+            if (token != _showToken) return; // 已被新选择取代，静默丢弃
+            StatsText = string.Empty;
             _dialogs.Error($"加载提交详情失败：{ex.Message}");
+            return;
         }
+
+        // Phase 2：回到 UI 线程赋值；若期间用户已切换提交则丢弃本次结果
+        if (token != _showToken) return;
+
+        Changes = new ObservableCollection<DiffEntryModel>(diffs);
+        int added = diffs.Sum(d => d.LinesAdded);
+        int deleted = diffs.Sum(d => d.LinesDeleted);
+        StatsText = $"{diffs.Count} 文件 · +{added} / -{deleted}";
+
+        if (Changes.Count > 0)
+            SelectFile(Changes[0]);
     }
 
     public void SelectFile(DiffEntryModel entry)
@@ -56,6 +76,7 @@ public partial class CommitDetailViewModel : ObservableObject
 
     public void Clear()
     {
+        _showToken++; // 使任何在途的异步加载失效
         Commit = null;
         Changes.Clear();
         SelectedFile = null;

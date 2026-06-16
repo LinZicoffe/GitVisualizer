@@ -39,6 +39,15 @@ public class CommitGraphControl : FrameworkElement
 
     private Dictionary<string, (int index, int lane)> _lookup = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, Pen> _penCache = new();
+
+    /// <summary>
+    /// 跨 lane 贝塞尔几何缓存。贝塞尔形状仅由 (fromLane, toLane, rowDelta) 决定——
+    /// px/cx 取决于 lane（固定），垂直跨度取决于 rowDelta（固定），与滚动 offset 无关。
+    /// 故以 py=0 为基准构建归一化几何并冻结，渲染时用 TranslateTransform 平移到实际 py，
+    /// 避免滚动时每帧为每条边 new StreamGeometry + 构建 + Freeze。
+    /// </summary>
+    private readonly Dictionary<(int FromLane, int ToLane, int RowDelta), Geometry> _bezierCache = new();
+
     private static readonly Pen _nodeOutlinePen = CreateFrozenPen(Brushes.White, 1.2);
 
     private static void OnNodesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -49,6 +58,7 @@ public class CommitGraphControl : FrameworkElement
     private void RebuildLookup()
     {
         _lookup.Clear();
+        _bezierCache.Clear(); // 节点集变化时连缓存一并失效
         if (Nodes is null) return;
         for (int i = 0; i < Nodes.Count; i++)
         {
@@ -110,7 +120,6 @@ public class CommitGraphControl : FrameworkElement
             var node = Nodes[i];
             var cy = (i + 0.5) * RowHeight + offset;
             var cx = (node.Lane + 0.5) * LaneWidth;
-            var brush = LaneBrushes.Pick(node.Lane);
 
             foreach (var pSha in node.Commit.Parents)
             {
@@ -129,19 +138,11 @@ public class CommitGraphControl : FrameworkElement
                 }
                 else
                 {
-                    var geo = new StreamGeometry();
-                    using (var ctx = geo.Open())
-                    {
-                        var midY = (py + cy) / 2;
-                        ctx.BeginFigure(new Point(px, py), false, false);
-                        ctx.BezierTo(
-                            new Point(px, midY),
-                            new Point(cx, midY),
-                            new Point(cx, cy),
-                            true, false);
-                    }
-                    geo.Freeze();
+                    // 跨 lane：用按形状缓存的归一化贝塞尔 + TranslateTransform 定位到 py。
+                    var geo = GetBezier(info.lane, node.Lane, i - pIndex);
+                    dc.PushTransform(new TranslateTransform(0, py));
                     dc.DrawGeometry(null, pen, geo);
+                    dc.Pop();
                 }
             }
         }
@@ -159,5 +160,32 @@ public class CommitGraphControl : FrameworkElement
 
             dc.DrawEllipse(brush, _nodeOutlinePen, new Point(cx, cy), NodeRadius, NodeRadius);
         }
+    }
+
+    /// <summary>
+    /// 取（或创建并冻结）由 (fromLane, toLane, rowDelta) 唯一确定的归一化贝塞尔几何。
+    /// 几何以 py=0 为基准：起点 (px,0)，终点 (cx, rowDelta*RowHeight)。
+    /// </summary>
+    private Geometry GetBezier(int fromLane, int toLane, int rowDelta)
+    {
+        var key = (fromLane, toLane, rowDelta);
+        if (!_bezierCache.TryGetValue(key, out var geo))
+        {
+            double pxf = (fromLane + 0.5) * LaneWidth;
+            double cxf = (toLane + 0.5) * LaneWidth;
+            double dyf = rowDelta * RowHeight;
+            double midY = dyf / 2;
+
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(new Point(pxf, 0), false, false);
+                ctx.BezierTo(new Point(pxf, midY), new Point(cxf, midY), new Point(cxf, dyf), true, false);
+            }
+            g.Freeze();
+            _bezierCache[key] = g;
+            geo = g;
+        }
+        return geo;
     }
 }

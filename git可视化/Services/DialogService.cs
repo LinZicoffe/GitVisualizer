@@ -94,16 +94,18 @@ public sealed class DialogService : IDialogService
 
     public async Task ShowRemoteManagerAsync(IGitService git, Func<string, Task> fetch, Func<string, Task> push, Func<Task> refresh)
     {
-        var dlg = new RemoteManagementWindow(git, this, fetch, push, refresh) { Owner = ActiveWindow };
+        var dlg = new RemoteManagementWindow(git, this, fetch, push) { Owner = ActiveWindow };
         dlg.ShowDialog();
         await refresh();
     }
 
-    public async Task ShowGitHubBrowserAsync(IGitHubService github, Func<GitHubRepository, Task> clone)
+    public Task ShowGitHubBrowserAsync(IGitHubService github, Func<GitHubRepository, Task> clone)
     {
+        // 对话框为模态 ShowDialog（同步），克隆在窗口内部触发；方法体无真正 await，
+        // 故以返回 Task 的同步形式实现，避免无意义的 async/await Task.CompletedTask。
         var dlg = new GitHubBrowserWindow(github, this, clone) { Owner = ActiveWindow };
         dlg.ShowDialog();
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     public string? PromptGitHubToken()

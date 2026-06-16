@@ -16,7 +16,6 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
     private readonly IDialogService _dialogs;
     private readonly Func<string, Task> _fetchAsync;
     private readonly Func<string, Task> _pushAsync;
-    private readonly Func<Task> _refreshAsync;
 
     private ObservableCollection<RemoteInfo> _remotes = new();
     private RemoteInfo? _selected;
@@ -42,14 +41,12 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
         IGitService git,
         IDialogService dialogs,
         Func<string, Task> fetchAsync,
-        Func<string, Task> pushAsync,
-        Func<Task> refreshAsync)
+        Func<string, Task> pushAsync)
     {
         _git = git;
         _dialogs = dialogs;
         _fetchAsync = fetchAsync;
         _pushAsync = pushAsync;
-        _refreshAsync = refreshAsync;
 
         InitializeComponent();
         DataContext = this;

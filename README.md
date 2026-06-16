@@ -57,25 +57,29 @@ git可视化/
 │   └── DiffLineModel.cs            #   Diff 单行（含 DiffLineType 枚举）
 │
 ├── Services/                       # 服务层
-│   ├── IGitService.cs              #   Git 操作抽象接口
+│   ├── IGitService.cs              #   Git 操作抽象接口（IDisposable）
 │   ├── IDialogService.cs           #   对话框抽象接口
-│   ├── LibGit2GitService.cs        #   主实现（构造/签名/路径解析）
+│   ├── IGitHubService.cs           #   GitHub REST API 抽象
+│   ├── ICredentialStore.cs         #   PAT 凭据存储抽象（线程安全）
+│   ├── LibGit2GitService.cs        #   主实现（构造/_repoLock/签名/路径解析/Close/Clone/ValidateRemoteUrl）
 │   ├── LibGit2GitService.Status.cs #   partial: 状态/暂存/提交
-│   ├── LibGit2GitService.History.cs#   partial: 分支/历史/引用
-│   ├── LibGit2GitService.Diff.cs   #   partial: Diff/远程/Patch 解析
+│   ├── LibGit2GitService.History.cs#   partial: 分支/历史/引用/Lane 图
+│   ├── LibGit2GitService.Diff.cs   #   partial: Diff/Patch 解析
+│   ├── LibGit2GitService.Network.cs#   partial: Fetch/Pull/Push/远程管理
 │   ├── LibGit2GitService.Misc.cs   #   partial: 标签/储藏/重置/配置/摘要
+│   ├── GitHubService.cs            #   GitHub API 实现（IDisposable）
 │   ├── GitServiceException.cs      #   异常层次
 │   ├── DialogService.cs            #   对话框实现（WinForms + WPF）
 │   ├── InputDialogWindow.cs        #   文本输入对话框
 │   └── IdentityDialogWindow.cs     #   提交身份对话框
 │
-├── ViewModels/                     # MVVM ViewModel 层
-│   ├── ViewModelBase.cs            #   基类（IsBusy / StatusMessage）
+├── ViewModels/                     # MVVM ViewModel 层（均直接继承 ObservableObject）
 │   ├── MainViewModel.cs            #   主 VM：仓库生命周期 + 异步刷新调度
 │   ├── RepositorySidebarViewModel.cs#   侧边栏：分支/远程/标签/储藏
 │   ├── HistoryViewModel.cs         #   历史列表 + 过滤 + 重置/Revert
 │   ├── ChangesViewModel.cs         #   三栏变更 + 提交
-│   └── CommitDetailViewModel.cs    #   提交详情 + 文件 Diff
+│   ├── CommitDetailViewModel.cs    #   提交详情 + 文件 Diff（ShowAsync 竞态防护）
+│   └── GitHubLoginViewModel.cs     #   GitHub 登录 / 登出
 │
 ├── Views/                          # XAML 视图
 │   ├── SidebarView.xaml            #   左侧栏
@@ -87,9 +91,10 @@ git可视化/
 │   └── CommitGraphControl.cs       #   自绘提交图（FrameworkElement + OnRender）
 │
 └── Helpers/                        # 辅助工具
-    ├── CommitGraphBuilder.cs       #   Lane 分配算法（拓扑排序）
+    ├── CommitGraphBuilder.cs       #   Lane 分配算法（拓扑排序，单遍构建）
     ├── Converters.cs               #   XAML 值转换器 + Lane 配色
-    └── Humanizer.cs                #   相对时间 / 短 SHA
+    ├── Humanizer.cs                #   相对时间 / 短 SHA
+    └── UrlHelper.cs                #   远程 URL host 提取 / HTTPS 校验 / 脱敏
 ```
 
 ---
@@ -163,6 +168,10 @@ App.xaml.cs (BuildServices)
 
 这样所有 Git I/O 和计算在后台线程执行，UI 线程仅做集合赋值，大仓库也不会卡顿。
 
+### 线程安全（IGitService 单例）
+
+libgit2 的 `Repository` **非线程安全**，而 `IGitService` 是 DI 单例——后台刷新（`Task.Run`）、UI 线程、Fetch/Pull/Push 会并发访问同一 `_repo`。`LibGit2GitService` 用 `private readonly object _repoLock`（可重入 `Monitor`）串行化所有 `_repo` 访问，杜绝崩溃 / 索引损坏 / 脏读。选 `lock` 而非 `SemaphoreSlim` 是因为内部调用链（`Open→Summarize`、`DiffCommitVsParent→DiffCommits`）需同线程重入。
+
 ### Git 操作抽象
 
 `IGitService` 接口完整定义了所有 Git 操作，ViewModel 不直接依赖 LibGit2Sharp，便于未来替换为 CLI 实现或 Mock 测试。
@@ -170,8 +179,9 @@ App.xaml.cs (BuildServices)
 ### 提交图渲染
 
 `CommitGraphControl` 继承 `FrameworkElement`，通过 `OnRender` 直接使用 `DrawingContext` 绘制：
-- Lane 分配由 `CommitGraphBuilder` 完成（拓扑排序）
+- Lane 分配由 `CommitGraphBuilder` 完成（拓扑 + Time 排序，单遍构建）
 - 节点间用贝塞尔曲线连接（分支合并/分叉）
+- 跨 lane 贝塞尔按 `(fromLane, toLane, rowDelta)` 缓存为冻结的归一化几何，`TranslateTransform` 定位——滚动时不重复构建；Pen / 画笔均已冻结缓存
 - 只渲染可见视口范围内的行（虚拟化）
 
 ---
@@ -225,7 +235,10 @@ services.AddSingleton<MyViewModel>();
 
 - 所有破坏性操作（Hard Reset、删除分支、清理未跟踪文件、丢弃改动）**必须**经过二次确认对话框
 - 提交前自动校验 `user.name` / `user.email`，缺失时弹窗引导配置
-- `DiscardWorkspaceChanges` 收集所有失败路径，不再静默吞异常
+- **远程 URL 安全校验**：克隆 / 添加 / 改远程 URL 一律经 `UrlHelper.EnsureSafeRemoteUrl`——仅放行 HTTPS 与本地路径，**拒绝明文 HTTP 与内嵌 `user:pass@` 的 URL**，防止 Personal Access Token 经明文信道或钓鱼远程泄漏
+- **错误脱敏**：网络 / 克隆错误消息经 `UrlHelper.RedactUrl` 剥离内嵌凭据后再展示，避免 token 被打印到弹窗
+- **资源释放**：`GitHubService` / `LibGit2GitService` 实现 `IDisposable`；二者为 DI 单例，容器关闭时自动 Dispose
+- `DiscardWorkspaceChanges` 按文件状态分流（未跟踪→删除，已跟踪→还原），收集所有失败路径，不静默吞异常
 
 ---
 
@@ -271,6 +284,19 @@ services.AddSingleton<MyViewModel>();
 ## 📋 变更记录
 
 ### 2026-06-16
+
+#### 🛠 加固：代码审查整改（并发安全 / URL 安全 / 性能 / 异步正确性）
+
+对一次系统性代码审查发现的 P0–P2 问题集中修复，覆盖线程安全、凭据安全、渲染性能与异步竞态。
+
+- **并发安全（P0）**：`LibGit2GitService` 引入 `_repoLock`（可重入 `Monitor`），串行化所有 libgit2 `Repository` 访问。此前后台刷新与 UI / 网络操作并发访问非线程安全的 `_repo`，可能导致崩溃、索引损坏或脏读。
+- **远程 URL 安全（P0）**：新增 `Helpers/UrlHelper.cs`——克隆 / 添加 / 改远程时强制 HTTPS-only 校验，拒绝明文 HTTP 与内嵌 `user:pass@` 的 URL；克隆失败清理半成品目录，错误消息经脱敏后展示。`RenameRemote` 改为保留 PushUrl 与自定义 refspec（原删后重建会丢配置）。
+- **异步正确性（P1）**：`CommitDetailViewModel.Show` → `ShowAsync`，Diff 在后台加载并加 `_showToken` 竞态防护，快速切换提交时丢弃过期结果；`GetHistory` 改用 `Topological | Time` 排序，修正 rebase / cherry-pick 后分支连线错乱。
+- **渲染性能（P2）**：`CommitGraphControl` 跨 lane 贝塞尔按形状缓存为冻结的归一化几何；`CommitGraphBuilder` 改单遍构建；`CommitModel` 的 `Title` / `ShaShort` / `Body` 改为预算字段（绑定访问 O(1)）。
+- **健壮性**：`GitHubService` 实现 `IDisposable`、收窄异常捕获、错误文案不再回显整段响应体；`DiscardWorkspaceChanges` 正确处理未跟踪文件；移除 3 处 `await Task.CompletedTask` 死代码；`MainViewModel` 解析 host 改用 `UrlHelper`（消除对具体服务类的依赖）。
+- **取舍**：`CommitGraphBuilder` 保留 `List.IndexOf`（多 lane 指向同一 sha 时首匹配语义稳定，lane 数小），仅采纳单遍构建优化。
+- **影响文件**：`Helpers/UrlHelper.cs`(新)、`Services/LibGit2GitService.*.cs`(6)、`Services/GitHubService.cs`、`ViewModels/MainViewModel.cs`、`ViewModels/CommitDetailViewModel.cs`、`Models/CommitModel.cs`、`Helpers/CommitGraphBuilder.cs`、`Controls/CommitGraphControl.cs`、`Services/DialogService.cs`。
+- **验证**：`dotnet build git可视化.sln` 0 警告 0 错误；`dotnet test GitVisualizer.Tests/GitVisualizer.Tests.csproj` 7/7 通过。
 
 #### 🐛 修复：GitHub 仓库列表加载 401
 
