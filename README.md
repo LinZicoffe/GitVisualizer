@@ -265,3 +265,17 @@ services.AddSingleton<MyViewModel>();
 ## 📝 文档
 
 - [Git 操作清单文档](Git操作清单文档.md) — 完整的 Git 操作分类与 LibGit2Sharp API 映射，作为功能设计参考
+
+---
+
+## 📋 变更记录
+
+### 2026-06-16
+
+#### 🐛 修复：GitHub 仓库列表加载 401
+
+- **现象**：已登录 GitHub 后，打开「GitHub 仓库」窗口加载失败，状态栏提示「加载失败：GitHub 返回 401」。
+- **根因**：`GitHubService.ListMyRepositoriesAsync` 与 `CanAccessAsync` 使用裸 `HttpClient.GetAsync` 发起请求，**未附加 `Authorization: token` 头**。需鉴权的 `/user/repos`、`/repos/{fullName}` 端点因此直接返回 401/404。而登录时的 `/user` 因正确携带 token 而成功，导致「已登录：{用户名}」提示正常、唯独仓库列表失败——这也是该问题易被误判为「登录态丢失」的原因。
+- **修复**：改用 `HttpRequestMessage` + 复用既有 `ApplyAuth(req, _token!)` helper，与 `AuthenticateAsync` / `CreateRepositoryAsync` 的鉴权模式对齐（DRY）。
+- **影响文件**：`Services/GitHubService.cs`（`ListMyRepositoriesAsync`、`CanAccessAsync`）。
+- **验证**：`dotnet build` 0 警告 0 错误；端到端需实机登录后确认仓库列表正常加载。

@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>工作区/暂存区改动条目。对应 git status 输出中的一行。</summary>
 public sealed class FileChangeModel

@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>储藏条目显示模型。</summary>
 public sealed class StashModel

@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>
 /// GitHub PAT 登录对话框。PasswordBox 隐藏 token 输入。

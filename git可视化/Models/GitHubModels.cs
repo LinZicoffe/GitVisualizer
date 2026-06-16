@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>GitHub 用户信息（/user 端点返回的子集）。</summary>
 public sealed class GitHubUser

@@ -78,3 +78,6 @@ $RECYCLE.BIN/
 
 # ── 临时构建日志（本仓库使用过）──
 build.log
+
+# ── AI 工具运行时状态（oh-my-claudecode）──
+.omc/

@@ -1,10 +1,10 @@
 using System.Windows;
 using System.Windows.Media;
 using Size = System.Windows.Size;
-using git可视化.Helpers;
-using git可视化.Models;
+using GitVisualizer.Helpers;
+using GitVisualizer.Models;
 
-namespace git可视化.Controls;
+namespace GitVisualizer.Controls;
 
 public class CommitGraphControl : FrameworkElement
 {
@@ -38,6 +38,8 @@ public class CommitGraphControl : FrameworkElement
     public double LineThickness { get; set; } = 2;
 
     private Dictionary<string, (int index, int lane)> _lookup = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, Pen> _penCache = new();
+    private static readonly Pen _nodeOutlinePen = CreateFrozenPen(Brushes.White, 1.2);
 
     private static void OnNodesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -53,6 +55,30 @@ public class CommitGraphControl : FrameworkElement
             var n = Nodes[i];
             _lookup[n.Commit.Sha] = (i, n.Lane);
         }
+    }
+
+    // 按 lane 缓存 Pen：LaneBrushes.Pick(lane) 是确定性映射，同一 lane 颜色不变，
+    // 滚动重绘时无需每帧 new+Freeze。
+    private Pen GetLanePen(int lane)
+    {
+        if (!_penCache.TryGetValue(lane, out var pen))
+        {
+            pen = new Pen(LaneBrushes.Pick(lane), LineThickness)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            pen.Freeze();
+            _penCache[lane] = pen;
+        }
+        return pen;
+    }
+
+    private static Pen CreateFrozenPen(Brush brush, double thickness)
+    {
+        var pen = new Pen(brush, thickness);
+        pen.Freeze();
+        return pen;
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -95,8 +121,7 @@ public class CommitGraphControl : FrameworkElement
                 var py = (pIndex + 0.5) * RowHeight + offset;
                 var px = (info.lane + 0.5) * LaneWidth;
 
-                var pen = new Pen(LaneBrushes.Pick(info.lane), LineThickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                pen.Freeze();
+                var pen = GetLanePen(info.lane);
 
                 if (Math.Abs(info.lane - node.Lane) < 0.5)
                 {
@@ -132,7 +157,7 @@ public class CommitGraphControl : FrameworkElement
             if (isHead)
                 dc.DrawEllipse(Brushes.White, null, new Point(cx, cy), NodeRadius + 2.5, NodeRadius + 2.5);
 
-            dc.DrawEllipse(brush, new Pen(Brushes.White, 1.2), new Point(cx, cy), NodeRadius, NodeRadius);
+            dc.DrawEllipse(brush, _nodeOutlinePen, new Point(cx, cy), NodeRadius, NodeRadius);
         }
     }
 }

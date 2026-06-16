@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>提交显示模型（用于历史列表与详情）。</summary>
 public sealed class CommitModel

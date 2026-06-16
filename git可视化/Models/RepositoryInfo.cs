@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>仓库元信息：用于显示当前打开的仓库路径、HEAD 分支、HEAD 提交等。</summary>
 public sealed class RepositoryInfo

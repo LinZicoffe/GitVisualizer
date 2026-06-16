@@ -1,98 +1,87 @@
-using git可视化.Models;
+using GitVisualizer.Models;
 
-namespace git可视化.Helpers;
+namespace GitVisualizer.Helpers;
 
+/// <summary>
+/// 拓扑 + Lane 分配算法。
+/// 输入：已按 (Topological, Time) 排序的提交列表（新提交在前）。
+/// 输出：为每个提交分配 lane（列）号，并记录跨 lane 的父子边（供控件量算宽度）。
+/// </summary>
+/// <remarks>
+/// 算法：维护一组活跃 lane，每个 lane 记录其“当前延伸到的父 sha”。
+///   - 提交出现在其所属 lane：若它已是某 lane 的延伸目标则沿用，否则占用空闲/新 lane；
+///   - 第一父继承该 lane（直线延伸），其余父各自占用新的空闲 lane（分支线），并记录跨 lane 边；
+///   - 无父提交（root）回收其 lane。
+/// 这样线性历史始终在同一 lane，仅在分叉/合并处开新 lane。
+/// </remarks>
 public static class CommitGraphBuilder
 {
-    /// <summary>
-    /// 拓扑 + Lane 分配算法。
-    /// 输入：已按 (Topological, Time) 排序的提交列表（新提交在前）。
-    /// 输出：为每个提交分配一个 lane（列）号，并计算父→子连接边的 fromLane/toLane。
-    /// </summary>
     public static IReadOnlyList<CommitGraphNode> Build(IReadOnlyList<CommitModel> commits)
     {
         if (commits.Count == 0) return Array.Empty<CommitGraphNode>();
 
-        var lanes = new List<string?>();  // 每个 lane 当前代表的 commit sha（null=空 lane）
-        var edgesBySha = new Dictionary<string, List<LaneEdge>>(StringComparer.OrdinalIgnoreCase);
-        var nodeLane = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
         var nodes = new List<CommitGraphNode>(commits.Count);
+        var edgesBySha = new Dictionary<string, List<LaneEdge>>(StringComparer.Ordinal);
+        // activeLanes[i]：该 lane 当前延伸到的父 sha（下一个将绘制在此 lane 的提交）；null 表示空闲可复用。
+        var activeLanes = new List<string?>();
 
         foreach (var c in commits)
         {
-            // 1) 找到该提交所属的 lane（如果还没分配，则新开一列）
-            int lane = FindOrAssignLane(lanes, c.Sha);
-
-            // 2) 处理父提交：决定它们应该出现在哪一 lane
-            var parentShas = c.Parents.Count == 0
-                ? new[] { SentinelEnd }  // 无父：终端节点
-                : c.Parents;
-
-            // 收集本提交需要"留下"的边：父→当前
-            foreach (var pSha in parentShas)
+            // 1) 定位提交所在 lane：若已是某 lane 的延伸目标则沿用，否则占用空闲/新 lane。
+            int lane = activeLanes.IndexOf(c.Sha);
+            if (lane < 0)
             {
-                if (pSha == SentinelEnd) continue;
-                int parentLane = FindOrAssignLane(lanes, pSha);
-                if (parentLane != lane)
+                lane = activeLanes.IndexOf(null);
+                if (lane < 0)
                 {
-                    // 父在另一个 lane 上，记录边
-                    AddEdge(edgesBySha, c.Sha, parentLane, lane);
+                    activeLanes.Add(null);
+                    lane = activeLanes.Count - 1;
                 }
             }
 
-            // 3) 移除当前提交从 lane 占位（lane 变成"通过"状态——保持 lane 字符串但本行已绘制节点）
-            //    实际处理：在下一行开始时，本 sha 仍可能被父引用作为 lane 占位
-            lanes[lane] = null;
-
-            // 4) 重新建立父在 lane 上的占位（因为父可能在后续 commit 中再次出现作为多父的合并源）
-            foreach (var pSha in parentShas)
+            // 2) 处理父：第一父继承当前 lane；其余父占用新 lane 并记录跨 lane 边。
+            if (c.Parents.Count == 0)
             {
-                if (pSha == SentinelEnd) continue;
-                if (!lanes.Contains(pSha))
+                activeLanes[lane] = null; // 终端节点，回收 lane
+            }
+            else
+            {
+                activeLanes[lane] = c.Parents[0]; // 第一父：直线延伸
+                for (int i = 1; i < c.Parents.Count; i++)
                 {
-                    int free = lanes.IndexOf(null);
-                    if (free < 0)
+                    var pSha = c.Parents[i];
+                    int pLane = activeLanes.IndexOf(pSha);
+                    if (pLane < 0)
                     {
-                        lanes.Add(pSha);
+                        pLane = activeLanes.IndexOf(null);
+                        if (pLane < 0)
+                        {
+                            activeLanes.Add(pSha);
+                            pLane = activeLanes.Count - 1;
+                        }
+                        else
+                        {
+                            activeLanes[pLane] = pSha;
+                        }
                     }
-                    else
-                    {
-                        lanes[free] = pSha;
-                    }
+                    // 跨 lane 边：父 lane → 当前提交 lane
+                    AddEdge(edgesBySha, c.Sha, pLane, lane);
                 }
             }
 
-            nodeLane[c.Sha] = lane;
             nodes.Add(new CommitGraphNode { Commit = c, Lane = lane });
         }
 
-        // 5) 给每个节点的入边（来自其父）填充
-        // edgesBySha[sha] 是节点 sha 收到的所有 lane 切换边，存的是 (fromLane=父lane, toLane=子lane)
+        // 3) 填充每个节点的入边集合。
         var result = new List<CommitGraphNode>(nodes.Count);
-        for (int i = 0; i < nodes.Count; i++)
+        foreach (var n in nodes)
         {
-            var n = nodes[i];
-            var inEdges = edgesBySha.TryGetValue(n.Commit.Sha, out var list) ? (IReadOnlyList<LaneEdge>)list : Array.Empty<LaneEdge>();
+            var inEdges = edgesBySha.TryGetValue(n.Commit.Sha, out var list)
+                ? (IReadOnlyList<LaneEdge>)list
+                : Array.Empty<LaneEdge>();
             result.Add(new CommitGraphNode { Commit = n.Commit, Lane = n.Lane, InEdges = inEdges });
         }
         return result;
-    }
-
-    private const string SentinelEnd = "__END__";
-
-    private static int FindOrAssignLane(List<string?> lanes, string sha)
-    {
-        var idx = lanes.IndexOf(sha);
-        if (idx >= 0) return idx;
-        var free = lanes.IndexOf(null);
-        if (free >= 0)
-        {
-            lanes[free] = sha;
-            return free;
-        }
-        lanes.Add(sha);
-        return lanes.Count - 1;
     }
 
     private static void AddEdge(Dictionary<string, List<LaneEdge>> map, string childSha, int fromLane, int toLane)

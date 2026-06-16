@@ -1,10 +1,10 @@
 using System.Windows;
-using git可视化.Services;
-using git可视化.ViewModels;
-using git可视化.Views;
+using GitVisualizer.Services;
+using GitVisualizer.ViewModels;
+using GitVisualizer.Views;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace git可视化;
+namespace GitVisualizer;
 
 public partial class App : Application
 {

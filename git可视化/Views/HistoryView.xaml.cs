@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using UserControl = System.Windows.Controls.UserControl;
 
-namespace git可视化.Views;
+namespace GitVisualizer.Views;
 
 public partial class HistoryView : UserControl
 {

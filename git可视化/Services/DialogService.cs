@@ -1,10 +1,11 @@
 using System.Windows;
+using GitVisualizer.Models;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxImage = System.Windows.MessageBoxImage;
 using MessageBoxResult = System.Windows.MessageBoxResult;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed class DialogService : IDialogService
 {
@@ -89,6 +90,26 @@ public sealed class DialogService : IDialogService
             Owner = ActiveWindow
         };
         return dlg.ShowDialog() == true ? (dlg.UserName, dlg.Token) : null;
+    }
+
+    public async Task ShowRemoteManagerAsync(IGitService git, Func<string, Task> fetch, Func<string, Task> push, Func<Task> refresh)
+    {
+        var dlg = new RemoteManagementWindow(git, this, fetch, push, refresh) { Owner = ActiveWindow };
+        dlg.ShowDialog();
+        await refresh();
+    }
+
+    public async Task ShowGitHubBrowserAsync(IGitHubService github, Func<GitHubRepository, Task> clone)
+    {
+        var dlg = new GitHubBrowserWindow(github, this, clone) { Owner = ActiveWindow };
+        dlg.ShowDialog();
+        await Task.CompletedTask;
+    }
+
+    public string? PromptGitHubToken()
+    {
+        var dlg = new GitHubLoginDialog { Owner = ActiveWindow };
+        return dlg.ShowDialog() == true ? dlg.Token : null;
     }
 
     private sealed class Win32Window : System.Windows.Forms.IWin32Window

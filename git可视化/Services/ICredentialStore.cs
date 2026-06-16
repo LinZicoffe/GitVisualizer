@@ -1,4 +1,4 @@
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>一条 HTTPS 凭据：用户名 + 访问令牌（GitHub 需用 Personal Access Token，非密码）。</summary>
 public sealed record GitCredential(string Username, string Token);

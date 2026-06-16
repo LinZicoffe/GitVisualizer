@@ -1,9 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using git可视化.Models;
-using git可视化.Services;
+using GitVisualizer.Models;
+using GitVisualizer.Services;
 
-namespace git可视化.ViewModels;
+namespace GitVisualizer.ViewModels;
 
 public partial class MainViewModel : ObservableObject
 {
@@ -11,6 +11,7 @@ public partial class MainViewModel : ObservableObject
     private readonly IGitService _git;
     private readonly ICredentialStore _credentials;
     private readonly IGitHubService _github;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     public MainViewModel(
         IDialogService dialogs,
@@ -32,6 +33,12 @@ public partial class MainViewModel : ObservableObject
         History = history;
         Changes = changes;
         CommitDetail = commitDetail;
+
+        // 回填父级引用：子 ViewModel 的命令（提交后刷新、点提交显示详情、Revert/Reset 联动）
+        // 依赖此引用。DI 单例注入下必须在构造完成后回填，否则 _parent 永远为 null。
+        history.SetParent(this);
+        changes.SetParent(this);
+        repositorySidebar.SetParent(this);
     }
 
     public RepositorySidebarViewModel Sidebar { get; }
@@ -143,6 +150,8 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        // 串行化刷新：避免快速重复触发时多个后台快照并发、交叉赋值导致显示旧数据。
+        await _refreshLock.WaitAsync();
         IsBusy = true;
         try
         {
@@ -205,6 +214,7 @@ public partial class MainViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            _refreshLock.Release();
         }
     }
 
@@ -242,7 +252,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>拉取并合并当前分支。</summary>
-    public async Task PullAsync(PullMode mode = PullMode.Merge)
+    public async Task PullAsync()
     {
         if (!_git.IsRepositoryOpen) return;
 
@@ -252,7 +262,7 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Pull(mode, progress));
+            await Task.Run(() => _git.Pull(progress));
             await RefreshAllAsync();
             StatusText = "Pull 完成。";
         }
@@ -299,18 +309,11 @@ public partial class MainViewModel : ObservableObject
     public async Task OpenRemoteManagerAsync()
     {
         if (!_git.IsRepositoryOpen) return;
-        var dlg = new RemoteManagementWindow(
+        await _dialogs.ShowRemoteManagerAsync(
             _git,
-            _dialogs,
             r => FetchAsync(r),
             r => PushAsync(r, branchName: null, force: false),
-            RefreshAllAsync)
-        {
-            Owner = System.Windows.Application.Current.Windows.OfType<System.Windows.Window>()
-                        .FirstOrDefault(w => w.IsActive) ?? System.Windows.Application.Current.MainWindow
-        };
-        dlg.ShowDialog();
-        await RefreshAllAsync();
+            RefreshAllAsync);
     }
 
     // ── GitHub 集成（账号登录 + 仓库管理）──
@@ -340,16 +343,7 @@ public partial class MainViewModel : ObservableObject
             if (!ok) return;
         }
 
-        var dlg = new GitHubBrowserWindow(
-            _github,
-            _dialogs,
-            CloneFromGitHubAsync)
-        {
-            Owner = System.Windows.Application.Current.Windows.OfType<System.Windows.Window>()
-                        .FirstOrDefault(w => w.IsActive) ?? System.Windows.Application.Current.MainWindow
-        };
-        dlg.ShowDialog();
-        await Task.CompletedTask;
+        await _dialogs.ShowGitHubBrowserAsync(_github, CloneFromGitHubAsync);
     }
 
     /// <summary>从 GitHub 仓库克隆到本地（复用现有 Clone 逻辑）。</summary>

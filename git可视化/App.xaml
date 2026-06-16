@@ -1,9 +1,9 @@
-﻿<Application x:Class="git可视化.App"
+﻿<Application x:Class="GitVisualizer.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:helpers="clr-namespace:git可视化.Helpers"
-             xmlns:local="clr-namespace:git可视化">
+             xmlns:helpers="clr-namespace:GitVisualizer.Helpers"
+             xmlns:local="clr-namespace:GitVisualizer">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

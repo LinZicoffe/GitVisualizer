@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Windows.Data;
 
-namespace git可视化.Helpers;
+namespace GitVisualizer.Helpers;
 
 public static class Humanizer
 {

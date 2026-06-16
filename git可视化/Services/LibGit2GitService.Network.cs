@@ -1,6 +1,6 @@
 using LibGit2Sharp;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed partial class LibGit2GitService
 {
@@ -102,7 +102,7 @@ public sealed partial class LibGit2GitService
         }
     }
 
-    public void Pull(PullMode mode = PullMode.Merge, IProgress<string>? progress = null)
+    public void Pull(IProgress<string>? progress = null)
     {
         var repo = Repo;
         var trackedBranch = repo.Head.TrackedBranch
@@ -135,7 +135,7 @@ public sealed partial class LibGit2GitService
 
         try
         {
-            progress?.Report($"正在 pull（{(mode == PullMode.Rebase ? "rebase" : "merge")}）…");
+            progress?.Report("正在 pull（merge）…");
             var result = LibGit2Sharp.Commands.Pull(repo, sig, pullOpts);
             progress?.Report($"Pull 完成：{result.Status}");
         }
@@ -165,11 +165,15 @@ public sealed partial class LibGit2GitService
         var objectSpecifier = $"+refs/heads/{branchRef}:refs/heads/{branchRef}";
         // 前导 '+' 表示允许非快进（force 时才真正覆盖）
 
+        // LibGit2Sharp 在部分引用推送失败（非快进、权限不足等）时不抛异常，
+        // 仅回调 OnPushStatusError。记录错误并在结束后转为异常，避免上层误判推送成功。
+        bool hadError = false;
         var pushOpts = new PushOptions
         {
             CredentialsProvider = BuildCredentialsHandler(remote.Url),
             OnPushStatusError = err =>
             {
+                hadError = true;
                 progress?.Report($"推送失败（{err.Reference}）：{err.Message}");
             },
             OnPushTransferProgress = (target, sent, total) =>
@@ -184,6 +188,8 @@ public sealed partial class LibGit2GitService
             progress?.Report($"正在推送 {branchRef} → {remoteName}…");
             repo.Network.Push(remote, objectSpecifier, pushOpts);
             progress?.Report($"推送完成。");
+            if (hadError)
+                throw new GitServiceException("部分引用推送失败，详见进度信息。");
         }
         catch (Exception ex) when (ex is not GitServiceException)
         {

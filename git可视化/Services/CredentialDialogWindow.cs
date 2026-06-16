@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Grid = System.Windows.Controls.Grid;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>
 /// HTTPS 凭据输入对话框。

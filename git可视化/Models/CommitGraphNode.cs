@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>
 /// 提交图节点：在 CommitModel 基础上附加 lane 几何信息，

@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>一个文件的完整 Diff（多行）。</summary>
 public sealed class DiffEntryModel

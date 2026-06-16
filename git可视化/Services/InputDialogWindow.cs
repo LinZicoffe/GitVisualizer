@@ -1,7 +1,7 @@
 using System.Windows;
 using Grid = System.Windows.Controls.Grid;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed class InputDialogWindow : Window
 {

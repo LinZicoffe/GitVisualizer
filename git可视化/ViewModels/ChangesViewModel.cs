@@ -1,10 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using git可视化.Models;
-using git可视化.Services;
+using GitVisualizer.Models;
+using GitVisualizer.Services;
 
-namespace git可视化.ViewModels;
+namespace GitVisualizer.ViewModels;
 
 public partial class ChangesViewModel : ObservableObject
 {
@@ -34,10 +34,27 @@ public partial class ChangesViewModel : ObservableObject
     public void ApplySnapshot(RefreshSnapshot snapshot)
     {
         var status = snapshot.Status;
-        Staged = new ObservableCollection<FileChangeModel>(status.Where(IsStaged));
-        Unstaged = new ObservableCollection<FileChangeModel>(status.Where(IsUnstaged));
-        Untracked = new ObservableCollection<FileChangeModel>(status.Where(s => s.Group == FileChangeGroup.Untracked));
+
+        // 就地更新三个集合，按 Path 保留选中项；刷新后不丢失用户当前选中的文件。
+        var prevStaged = SelectedStaged?.Path;
+        var prevUnstaged = SelectedUnstaged?.Path;
+
+        ReplaceAll(Staged, status.Where(IsStaged));
+        ReplaceAll(Unstaged, status.Where(IsUnstaged));
+        ReplaceAll(Untracked, status.Where(s => s.Group == FileChangeGroup.Untracked));
+
+        if (prevStaged is not null)
+            SelectedStaged = Staged.FirstOrDefault(f => f.Path == prevStaged);
+        if (prevUnstaged is not null)
+            SelectedUnstaged = Unstaged.FirstOrDefault(f => f.Path == prevUnstaged);
+
         PendingCount = status.Count;
+    }
+
+    private static void ReplaceAll<T>(ObservableCollection<T> target, IEnumerable<T> source)
+    {
+        target.Clear();
+        foreach (var item in source) target.Add(item);
     }
 
     public void Clear()

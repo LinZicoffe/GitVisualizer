@@ -1,4 +1,4 @@
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public class GitServiceException : Exception
 {

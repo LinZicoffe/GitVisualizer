@@ -3,9 +3,9 @@ using System.Windows.Data;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using System.Windows.Media;
-using git可视化.Models;
+using GitVisualizer.Models;
 
-namespace git可视化.Helpers;
+namespace GitVisualizer.Helpers;
 
 public sealed class ChangeKindToBrushConverter : IValueConverter
 {

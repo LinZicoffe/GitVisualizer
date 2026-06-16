@@ -2,9 +2,9 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using git可视化.Models;
+using GitVisualizer.Models;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>
 /// GitHub REST API 的 HttpClient 实现。
@@ -27,6 +27,7 @@ public sealed class GitHubService : IGitHubService
     public GitHubService(ICredentialStore credentials)
     {
         _credentials = credentials;
+        _http.Timeout = TimeSpan.FromSeconds(30);
         _http.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
@@ -79,8 +80,10 @@ public sealed class GitHubService : IGitHubService
     {
         EnsureAuthenticated();
         // type=owner 只要自己名下的；sort=updated 让最近活跃的排前面
-        using var resp = await _http.GetAsync(
+        using var req = new HttpRequestMessage(HttpMethod.Get,
             $"{ApiBase}/user/repos?type=owner&sort=updated&direction=desc&per_page=100");
+        ApplyAuth(req, _token!);
+        using var resp = await _http.SendAsync(req);
         CaptureRateLimit(resp);
         var body = await resp.Content.ReadAsStringAsync();
         EnsureSuccess(resp, body);
@@ -119,7 +122,9 @@ public sealed class GitHubService : IGitHubService
         EnsureAuthenticated();
         try
         {
-            using var resp = await _http.GetAsync($"{ApiBase}/repos/{fullName}");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/repos/{fullName}");
+            ApplyAuth(req, _token!);
+            using var resp = await _http.SendAsync(req);
             CaptureRateLimit(resp);
             return resp.IsSuccessStatusCode;
         }

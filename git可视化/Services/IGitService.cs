@@ -1,6 +1,6 @@
-using git可视化.Models;
+using GitVisualizer.Models;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>
 /// Git 操作抽象。所有 ViewModel 都依赖此接口，便于替换底层实现（LibGit2Sharp / CLI / Mock）。
@@ -104,8 +104,8 @@ public interface IGitService : IDisposable
     /// <summary>抓取远程（git fetch）。prune=true 时清理已删除的远程分支。</summary>
     void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null);
 
-    /// <summary>拉取并合并当前分支（git pull）。mode 决定合并/变基策略。</summary>
-    void Pull(PullMode mode = PullMode.Merge, IProgress<string>? progress = null);
+    /// <summary>拉取并合并当前分支（git pull，合并策略）。</summary>
+    void Pull(IProgress<string>? progress = null);
 
     /// <summary>
     /// 推送当前分支到远程（git push）。
@@ -149,9 +149,6 @@ public interface IGitService : IDisposable
 public enum ResetMode { Soft, Mixed, Hard, Keep }
 
 public enum ConfigurationLevel { Local, Global, System }
-
-/// <summary>拉取策略：Merge=合并（默认），Rebase=变基。</summary>
-public enum PullMode { Merge, Rebase }
 
 public sealed class RemoteInfo
 {

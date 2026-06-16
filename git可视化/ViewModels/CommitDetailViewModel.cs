@@ -1,9 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
-using git可视化.Models;
-using git可视化.Services;
+using GitVisualizer.Models;
+using GitVisualizer.Services;
 
-namespace git可视化.ViewModels;
+namespace GitVisualizer.ViewModels;
 
 public partial class CommitDetailViewModel : ObservableObject
 {

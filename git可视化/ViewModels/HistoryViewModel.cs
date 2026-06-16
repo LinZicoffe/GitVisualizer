@@ -1,10 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using git可视化.Models;
-using git可视化.Services;
+using GitVisualizer.Models;
+using GitVisualizer.Services;
 
-namespace git可视化.ViewModels;
+namespace GitVisualizer.ViewModels;
 
 public partial class HistoryViewModel : ObservableObject
 {
@@ -35,8 +35,21 @@ public partial class HistoryViewModel : ObservableObject
     /// <summary>仅做 UI 线程赋值，由 MainViewModel.RefreshAllAsync 调用。</summary>
     public void ApplySnapshot(RefreshSnapshot snapshot)
     {
-        Commits = new ObservableCollection<CommitModel>(snapshot.Commits);
+        // Commits 就地更新：保留 ListBox 滚动位置；GetHistory 每次产生新对象，
+        // 故按 SHA 重新定位选中项，避免选中丢失。
+        var prevSha = SelectedCommit?.Sha;
+        ReplaceAll(Commits, snapshot.Commits);
+        if (prevSha is not null)
+            SelectedCommit = Commits.FirstOrDefault(c => c.Sha == prevSha);
+
+        // GraphNodes 保持重新赋值：CommitGraphControl 的 Nodes 依赖属性需 OnNodesChanged 触发重建查找表。
         GraphNodes = new ObservableCollection<CommitGraphNode>(snapshot.GraphNodes);
+    }
+
+    private static void ReplaceAll<T>(ObservableCollection<T> target, IEnumerable<T> source)
+    {
+        target.Clear();
+        foreach (var item in source) target.Add(item);
     }
 
     public void Clear()

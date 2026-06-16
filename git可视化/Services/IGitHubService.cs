@@ -1,6 +1,6 @@
-using git可视化.Models;
+using GitVisualizer.Models;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 /// <summary>
 /// GitHub REST API 封装。独立于 <see cref="IGitService"/>（本地 git 操作）。

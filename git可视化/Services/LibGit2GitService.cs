@@ -1,7 +1,7 @@
-using git可视化.Models;
+using GitVisualizer.Models;
 using LibGit2Sharp;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed partial class LibGit2GitService : IGitService
 {
@@ -115,8 +115,9 @@ public sealed partial class LibGit2GitService : IGitService
         if (!string.IsNullOrWhiteSpace(cfgName) && !string.IsNullOrWhiteSpace(cfgEmail))
             return new Signature(cfgName!, cfgEmail!, DateTimeOffset.Now);
 
-        var fallbackName = string.IsNullOrWhiteSpace(name) ? "Git Visualizer" : name!;
-        var fallbackEmail = string.IsNullOrWhiteSpace(email) ? "git@visualizer.local" : email!;
-        return new Signature(fallbackName, fallbackEmail, DateTimeOffset.Now);
+        // 不再静默写入默认身份，避免用户在不知情下用 "Git Visualizer" 提交。
+        // Pull/Revert/Tag 等调用方均有 try-catch，会向用户提示需先配置身份。
+        throw new GitServiceException(
+            "未配置提交身份（user.name/user.email）。请在仓库或全局 Git 配置中设置后再操作。");
     }
 }

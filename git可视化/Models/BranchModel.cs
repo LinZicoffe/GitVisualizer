@@ -1,4 +1,4 @@
-namespace git可视化.Models;
+namespace GitVisualizer.Models;
 
 /// <summary>分支显示模型。</summary>
 public sealed class BranchModel

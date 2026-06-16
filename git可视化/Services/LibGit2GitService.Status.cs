@@ -1,7 +1,7 @@
-using git可视化.Models;
+using GitVisualizer.Models;
 using LibGit2Sharp;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed partial class LibGit2GitService
 {

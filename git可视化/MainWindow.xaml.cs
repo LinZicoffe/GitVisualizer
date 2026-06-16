@@ -1,7 +1,7 @@
 using System.Windows;
-using git可视化.ViewModels;
+using GitVisualizer.ViewModels;
 
-namespace git可视化;
+namespace GitVisualizer;
 
 public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 {

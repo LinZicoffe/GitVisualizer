@@ -1,8 +1,8 @@
 using System.Windows.Controls;
 using UserControl = System.Windows.Controls.UserControl;
-using git可视化.ViewModels;
+using GitVisualizer.ViewModels;
 
-namespace git可视化.Views;
+namespace GitVisualizer.Views;
 
 public partial class CommitDetailView : UserControl
 {

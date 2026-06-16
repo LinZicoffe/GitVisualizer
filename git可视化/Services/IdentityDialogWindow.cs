@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace git可视化.Services;
+namespace GitVisualizer.Services;
 
 public sealed class IdentityDialogWindow : Window
 {
