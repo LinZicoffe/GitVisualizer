@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using GitVisualizer.Models;
 using GitVisualizer.Services;
@@ -32,7 +33,8 @@ public partial class CommitDetailViewModel : ObservableObject
     /// </summary>
     public async Task ShowAsync(CommitModel commit)
     {
-        var token = ++_showToken;
+        // Interlocked 原子自增：防御未来若 ShowAsync 被非 UI 线程触发的数据竞争
+        var token = Interlocked.Increment(ref _showToken);
         Commit = commit;
         RefsText = commit.Refs.Count > 0 ? string.Join(", ", commit.Refs) : string.Empty;
         StatsText = "加载中…";
@@ -76,7 +78,7 @@ public partial class CommitDetailViewModel : ObservableObject
 
     public void Clear()
     {
-        _showToken++; // 使任何在途的异步加载失效
+        Interlocked.Increment(ref _showToken); // 使任何在途的异步加载失效
         Commit = null;
         Changes.Clear();
         SelectedFile = null;

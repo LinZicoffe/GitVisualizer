@@ -61,6 +61,12 @@ public sealed partial class LibGit2GitService
             var fetchSpecs = existing.FetchRefSpecs.Select(s => s.Specification).ToList();
             var pushSpecs = existing.PushRefSpecs.Select(s => s.Specification).ToList();
 
+            // P2 纵深防御：重建前的 Add 会绕过写入校验路径。若 .git/config 含历史遗留的
+            // 不安全 URL（手工写入或子模块带入），此处重新校验避免原样传播。
+            // url 必非空（remote 存在即有 url）；pushUrl 仅在非空时校验。
+            ValidateRemoteUrl(url);
+            if (!string.IsNullOrEmpty(pushUrl)) ValidateRemoteUrl(pushUrl);
+
             repo.Network.Remotes.Remove(oldName);
             var added = repo.Network.Remotes.Add(newName, url);
 

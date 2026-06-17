@@ -24,9 +24,25 @@ public sealed partial class LibGit2GitService : IGitService
         _credentials = credentials;
     }
 
-    public bool IsRepositoryOpen => _repo is not null;
+    // P2 加固：两个属性都在 _repoLock 内读取，与 Repo 属性及所有 _repo 访问保持一致，
+    // 避免 CloseCore() 并发 Dispose 时读到半释放对象（RepositoryPath 会解引用 _repo.Info）。
+    public bool IsRepositoryOpen
+    {
+        get { lock (_repoLock) return _repo is not null; }
+    }
 
-    public string RepositoryPath => _repo?.Info.WorkingDirectory?.TrimEnd(System.IO.Path.DirectorySeparatorChar) ?? string.Empty;
+    public string RepositoryPath
+    {
+        get
+        {
+            lock (_repoLock)
+            {
+                // 锁内先拷到局部变量，避免锁外返回时再次访问 _repo（可能已被并发 Dispose）
+                var dir = _repo?.Info.WorkingDirectory;
+                return dir?.TrimEnd(System.IO.Path.DirectorySeparatorChar) ?? string.Empty;
+            }
+        }
+    }
 
     public RepositoryInfo Open(string path)
     {

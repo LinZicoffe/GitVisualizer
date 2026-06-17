@@ -10,6 +10,7 @@
             <DockPanel LastChildFill="True" Margin="12,0">
                 <TextBlock Text="分支" FontWeight="SemiBold" DockPanel.Dock="Left" VerticalAlignment="Center"/>
                 <ui:Button Appearance="Secondary" ToolTip="新建分支"
+                           AutomationProperties.Name="新建分支"
                            Icon="{ui:SymbolIcon Add24}"
                            Command="{Binding CreateBranchCommand}"
                            HorizontalAlignment="Right" Padding="6,2"/>
@@ -55,10 +56,12 @@
                 <TextBlock Text="远程仓库" FontWeight="SemiBold" DockPanel.Dock="Left" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <ui:Button Appearance="Secondary" ToolTip="远程管理…"
+                               AutomationProperties.Name="远程管理"
                                Icon="{ui:SymbolIcon Globe24}"
                                Command="{Binding ManageRemotesCommand}"
                                Padding="6,2" Margin="0,0,4,0"/>
                     <ui:Button Appearance="Secondary" ToolTip="添加远程"
+                               AutomationProperties.Name="添加远程"
                                Icon="{ui:SymbolIcon Add24}"
                                Command="{Binding AddRemoteCommand}"
                                Padding="6,2"/>
@@ -84,10 +87,12 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                     <ui:Button Content="⇊" ToolTip="Fetch" Appearance="Transparent" Padding="4,0" Margin="8,0,0,0"
+                                               AutomationProperties.Name="Fetch"
                                                FontSize="11"
                                                Command="{Binding DataContext.FetchRemoteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                CommandParameter="{Binding}"/>
                                     <ui:Button Content="↑" ToolTip="Push" Appearance="Transparent" Padding="4,0" Margin="2,0,0,0"
+                                               AutomationProperties.Name="Push"
                                                FontSize="11"
                                                Command="{Binding DataContext.PushRemoteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                CommandParameter="{Binding}"/>
@@ -113,6 +118,7 @@
             <DockPanel Margin="12,8,12,4">
                 <TextBlock Text="标签" FontWeight="SemiBold" DockPanel.Dock="Left" VerticalAlignment="Center"/>
                 <ui:Button Appearance="Secondary" ToolTip="新建标签"
+                           AutomationProperties.Name="新建标签"
                            Icon="{ui:SymbolIcon Bookmark24}"
                            Command="{Binding CreateTagCommand}"
                            HorizontalAlignment="Right" Padding="6,2"/>

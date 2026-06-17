@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Data;
+using System.Windows.Markup;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using System.Windows.Media;
@@ -7,13 +8,31 @@ using GitVisualizer.Models;
 
 namespace GitVisualizer.Helpers;
 
+/// <summary>辅助：构造 SolidColorBrush 并立即 Freeze，避免跨线程访问异常并降低渲染开销。</summary>
+internal static class BrushFactory
+{
+    public static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+    public static Brush Frozen(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+}
+
+[ValueConversion(typeof(ChangeKind), typeof(Brush))]
 public sealed class ChangeKindToBrushConverter : IValueConverter
 {
-    private static readonly Brush Added = new SolidColorBrush(System.Windows.Media.Color.FromRgb(80, 200, 120));
-    private static readonly Brush Deleted = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 81, 73));
-    private static readonly Brush Modified = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 184, 0));
-    private static readonly Brush Renamed = new SolidColorBrush(System.Windows.Media.Color.FromRgb(76, 156, 214));
-    private static readonly Brush Conflict = new SolidColorBrush(System.Windows.Media.Color.FromRgb(233, 80, 168));
+    private static readonly Brush Added = BrushFactory.Frozen(80, 200, 120);
+    private static readonly Brush Deleted = BrushFactory.Frozen(248, 81, 73);
+    private static readonly Brush Modified = BrushFactory.Frozen(255, 184, 0);
+    private static readonly Brush Renamed = BrushFactory.Frozen(76, 156, 214);
+    private static readonly Brush Conflict = BrushFactory.Frozen(233, 80, 168);
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
@@ -43,6 +62,7 @@ public sealed class ChangeKindToBrushConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(ChangeKind), typeof(string))]
 public sealed class ChangeKindToGlyphConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -97,12 +117,13 @@ public static class LaneBrushes
     }
 }
 
+[ValueConversion(typeof(DiffLineType), typeof(Brush))]
 public sealed class DiffLineTypeToBrushConverter : IValueConverter
 {
-    private static readonly Brush Added = new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 80, 200, 120));
-    private static readonly Brush Deleted = new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 248, 81, 73));
-    private static readonly Brush Hunk = new SolidColorBrush(System.Windows.Media.Color.FromRgb(60, 70, 90));
-    private static readonly Brush Header = new SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 50, 65));
+    private static readonly Brush Added = BrushFactory.Frozen(80, 80, 200, 120);
+    private static readonly Brush Deleted = BrushFactory.Frozen(80, 248, 81, 73);
+    private static readonly Brush Hunk = BrushFactory.Frozen(60, 70, 90);
+    private static readonly Brush Header = BrushFactory.Frozen(45, 50, 65);
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
@@ -119,6 +140,7 @@ public sealed class DiffLineTypeToBrushConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(DiffLineType), typeof(Brush))]
 public sealed class DiffLineTypeToForegroundConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -135,6 +157,7 @@ public sealed class DiffLineTypeToForegroundConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(bool), typeof(System.Windows.Visibility))]
 public sealed class BoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -148,6 +171,7 @@ public sealed class BoolToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(bool), typeof(bool))]
 public sealed class InverseBoolConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -156,6 +180,7 @@ public sealed class InverseBoolConverter : IValueConverter
         => value is bool b ? !b : false;
 }
 
+[ValueConversion(typeof(object), typeof(System.Windows.Visibility))]
 public sealed class NullToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -163,14 +188,16 @@ public sealed class NullToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(bool), typeof(Brush))]
 public sealed class BoolToBrushConverter : IValueConverter
 {
-    private static readonly Brush Accent = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 120, 215));
+    private static readonly Brush Accent = BrushFactory.Frozen(0, 120, 215);
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is bool b && b ? Accent : Brushes.Transparent;
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+[ValueConversion(typeof(bool), typeof(System.Windows.FontWeight))]
 public sealed class BoolToFontWeightConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

@@ -47,9 +47,9 @@ public sealed class GitHubService : IGitHubService, IDisposable
         ApplyAuth(req, cleaned);
 
         // P0-3：HttpClient 透传 CT，登录期间用户关窗/取消可即时中断网络 IO
-        using var resp = await _http.SendAsync(req, cancellationToken);
+        using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -84,9 +84,9 @@ public sealed class GitHubService : IGitHubService, IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get,
             $"{ApiBase}/user/repos?type=owner&sort=updated&direction=desc&per_page=100");
         ApplyAuth(req, _token!);
-        using var resp = await _http.SendAsync(req, cancellationToken);
+        using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         EnsureSuccess(resp, body);
 
         return JsonSerializer.Deserialize<List<GitHubRepository>>(body, _json)
@@ -103,9 +103,9 @@ public sealed class GitHubService : IGitHubService, IDisposable
         ApplyAuth(req, _token!);
         req.Content = JsonContent.Create(request);
 
-        using var resp = await _http.SendAsync(req, cancellationToken);
+        using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -125,7 +125,7 @@ public sealed class GitHubService : IGitHubService, IDisposable
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/repos/{fullName}");
             ApplyAuth(req, _token!);
-            using var resp = await _http.SendAsync(req, cancellationToken);
+            using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
             CaptureRateLimit(resp);
             return resp.IsSuccessStatusCode;
         }

@@ -24,17 +24,20 @@ public interface ICredentialStore
 /// 进程内存凭据存储。线程安全（并发字典）。
 /// 设计动机：LibGit2Sharp 的 CredentialsHandler 在后台线程触发，无法直接弹 WPF 对话框；
 /// 因此 ViewModel 在 UI 线程预获取凭据并存入此处，后台线程只读取。
+/// 实现 IDisposable：应用关闭时清空字典，解除对 GitCredential.Token(string) 的引用，
+/// 缩短 PAT 在托管堆的留存窗口（string 不可变无法真正清零，本期仅解除引用）。
 /// </summary>
-public sealed class InMemoryCredentialStore : ICredentialStore
+public sealed class InMemoryCredentialStore : ICredentialStore, IDisposable
 {
-    private readonly Dictionary<string, GitCredential> _store = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, GitCredential>? _store = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
+    private int _disposed;
 
     public GitCredential? Get(string host)
     {
         lock (_lock)
         {
-            return _store.TryGetValue(host, out var c) ? c : null;
+            return _store?.TryGetValue(host, out var c) == true ? c : null;
         }
     }
 
@@ -42,6 +45,7 @@ public sealed class InMemoryCredentialStore : ICredentialStore
     {
         lock (_lock)
         {
+            if (_store is null) throw new ObjectDisposedException(nameof(InMemoryCredentialStore));
             _store[host] = credential;
         }
     }
@@ -50,7 +54,18 @@ public sealed class InMemoryCredentialStore : ICredentialStore
     {
         lock (_lock)
         {
-            _store.Remove(host);
+            _store?.Remove(host);
         }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        lock (_lock)
+        {
+            _store?.Clear();
+            _store = null; // 解除对 GitCredential（含 Token）的引用
+        }
+        GC.SuppressFinalize(this);
     }
 }
