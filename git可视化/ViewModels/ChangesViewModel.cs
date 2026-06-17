@@ -10,7 +10,7 @@ public partial class ChangesViewModel : ObservableObject
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
-    private MainViewModel? _parent;
+    private IRefreshCoordinator? _coordinator;
 
     public ChangesViewModel(IDialogService dialogs, IGitService git)
     {
@@ -18,7 +18,8 @@ public partial class ChangesViewModel : ObservableObject
         _git = git;
     }
 
-    public void SetParent(MainViewModel parent) => _parent = parent;
+    /// <summary>由 MainViewModel 构造后回填刷新协调器（DI 循环无法纯构造注入）。</summary>
+    public void SetCoordinator(IRefreshCoordinator coordinator) => _coordinator = coordinator;
 
     [ObservableProperty] private ObservableCollection<FileChangeModel> _staged = new();
     [ObservableProperty] private ObservableCollection<FileChangeModel> _unstaged = new();
@@ -89,7 +90,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.Stage(paths);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"暂存失败：{ex.Message}"); }
     }
@@ -101,7 +102,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.StageAll();
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"暂存全部失败：{ex.Message}"); }
     }
@@ -114,7 +115,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.Unstage(paths);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"取消暂存失败：{ex.Message}"); }
     }
@@ -126,7 +127,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.UnstageAll();
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"取消暂存全部失败：{ex.Message}"); }
     }
@@ -141,7 +142,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.DiscardWorkspaceChanges(new[] { target.Path });
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"丢弃改动失败：{ex.Message}"); }
     }
@@ -155,7 +156,7 @@ public partial class ChangesViewModel : ObservableObject
         try
         {
             _git.RemoveUntrackedFiles();
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex) { _dialogs.Error($"清理失败：{ex.Message}"); }
     }
@@ -210,7 +211,7 @@ public partial class ChangesViewModel : ObservableObject
             CommitMessage = string.Empty;
             Amend = false;
             AllowEmpty = false;
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {

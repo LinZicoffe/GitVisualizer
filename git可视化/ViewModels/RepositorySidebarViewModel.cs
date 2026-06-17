@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using GitVisualizer.Helpers;
+using GitVisualizer.Messages;
 using GitVisualizer.Models;
 using GitVisualizer.Services;
 
@@ -10,15 +13,23 @@ public partial class RepositorySidebarViewModel : ObservableObject
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
-    private MainViewModel? _parent;
+    private readonly IMessenger _messenger;
+    private IRefreshCoordinator? _coordinator;
+    private IRemoteOperationsService? _remote;
 
-    public RepositorySidebarViewModel(IDialogService dialogs, IGitService git)
+    public RepositorySidebarViewModel(IDialogService dialogs, IGitService git, IMessenger messenger)
     {
         _dialogs = dialogs;
         _git = git;
+        _messenger = messenger;
     }
 
-    public void SetParent(MainViewModel parent) => _parent = parent;
+    /// <summary>由 MainViewModel 构造后回填刷新协调器与远程操作服务（DI 循环无法纯构造注入）。</summary>
+    public void SetCoordinator(IRefreshCoordinator coordinator, IRemoteOperationsService remote)
+    {
+        _coordinator = coordinator;
+        _remote = remote;
+    }
 
     [ObservableProperty] private ObservableCollection<BranchModel> _branches = new();
     [ObservableProperty] private ObservableCollection<BranchModel> _remoteBranches = new();
@@ -60,7 +71,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.Checkout(branch.DisplayName);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -77,7 +88,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.CreateBranch(name.Trim());
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -99,7 +110,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.DeleteBranch(branch.DisplayName, force: true);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -117,7 +128,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.CreateTag(name.Trim(), null, string.IsNullOrWhiteSpace(msg) ? null : msg);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -133,7 +144,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.DeleteTag(tag.Name);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -154,7 +165,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.AddRemote(name.Trim(), url.Trim());
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -170,7 +181,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
         try
         {
             _git.RemoveRemote(remote.Name);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -181,22 +192,39 @@ public partial class RepositorySidebarViewModel : ObservableObject
     [RelayCommand]
     private async Task FetchRemoteAsync(RemoteInfo? remote)
     {
-        if (remote is null || _parent is null) return;
-        await _parent.FetchAsync(remote.Name);
+        if (remote is null || _remote is null) return;
+        try
+        {
+            await _remote.FetchAsync(remote.Name, prune: false, progress: null, cancellationToken: default);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"抓取失败：{UrlHelper.RedactUrl(ex.Message)}");
+        }
     }
 
     [RelayCommand]
     private async Task PushRemoteAsync(RemoteInfo? remote)
     {
-        if (remote is null || _parent is null) return;
-        await _parent.PushAsync(remote.Name, branchName: null, force: false);
+        if (remote is null || _remote is null) return;
+        try
+        {
+            await _remote.PushAsync(remote.Name, branchName: null, force: false, progress: null, cancellationToken: default);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"推送失败：{UrlHelper.RedactUrl(ex.Message)}");
+        }
     }
 
     [RelayCommand]
-    private async Task ManageRemotesAsync()
+    private void ManageRemotesAsync()
     {
-        if (_parent is not null)
-            await _parent.OpenRemoteManagerAsync();
+        // 经消息请求主 VM 打开远程管理对话框（需 IRemoteManagerHost，仅主 VM 可实现），
+        // 避免 Sidebar 反向依赖 MainViewModel。
+        _messenger.Send(new OpenRemoteManagerRequestedMessage());
     }
 
     private static void ReplaceAll<T>(ObservableCollection<T> target, IEnumerable<T> source)

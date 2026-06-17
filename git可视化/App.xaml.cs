@@ -1,4 +1,5 @@
 using System.Windows;
+using CommunityToolkit.Mvvm.Messaging;
 using GitVisualizer.Services;
 using GitVisualizer.ViewModels;
 using GitVisualizer.Views;
@@ -45,6 +46,9 @@ public partial class App : Application
         services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
         services.AddSingleton<IGitService, LibGit2GitService>();
         services.AddSingleton<IGitHubService, GitHubService>();
+        // B 阶段：远程操作服务（从 MainViewModel 抽出的纯网络操作）+ Messenger（VM 间解耦通信）
+        services.AddSingleton<IRemoteOperationsService, RemoteOperationsService>();
+        services.AddSingleton<IMessenger, WeakReferenceMessenger>();
 
         // ViewModel 层（所有 VM 通过构造注入 IGitService 和 IDialogService）
         services.AddSingleton<MainViewModel>();

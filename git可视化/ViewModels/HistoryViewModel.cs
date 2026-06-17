@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using GitVisualizer.Messages;
 using GitVisualizer.Models;
 using GitVisualizer.Services;
 
@@ -10,15 +12,18 @@ public partial class HistoryViewModel : ObservableObject
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
-    private MainViewModel? _parent;
+    private readonly IMessenger _messenger;
+    private IRefreshCoordinator? _coordinator;
 
-    public HistoryViewModel(IDialogService dialogs, IGitService git)
+    public HistoryViewModel(IDialogService dialogs, IGitService git, IMessenger messenger)
     {
         _dialogs = dialogs;
         _git = git;
+        _messenger = messenger;
     }
 
-    public void SetParent(MainViewModel parent) => _parent = parent;
+    /// <summary>由 MainViewModel 构造后回填刷新协调器（DI 循环无法纯构造注入）。</summary>
+    public void SetCoordinator(IRefreshCoordinator coordinator) => _coordinator = coordinator;
 
     [ObservableProperty] private ObservableCollection<CommitModel> _commits = new();
     [ObservableProperty] private ObservableCollection<CommitGraphNode> _graphNodes = new();
@@ -28,8 +33,10 @@ public partial class HistoryViewModel : ObservableObject
 
     partial void OnSelectedCommitChanged(CommitModel? value)
     {
-        if (value is not null && _parent is not null)
-            _parent.SelectCommit(value);
+        // B2 改造：选中提交时广播消息，CommitDetailViewModel 订阅后加载详情，
+        // 替代原先 History → MainViewModel.SelectCommit → CommitDetail 的父级中转。
+        if (value is not null)
+            _messenger.Send(new CommitSelectedMessage(value));
     }
 
     /// <summary>仅做 UI 线程赋值，由 MainViewModel.RefreshAllAsync 调用。</summary>
@@ -62,8 +69,8 @@ public partial class HistoryViewModel : ObservableObject
     [RelayCommand]
     private async Task ApplyFilterAsync()
     {
-        if (_parent is not null)
-            await _parent.RefreshAllAsync();
+        if (_coordinator is not null)
+            await _coordinator.RefreshAsync();
     }
 
     [RelayCommand]
@@ -96,7 +103,7 @@ public partial class HistoryViewModel : ObservableObject
         try
         {
             _git.RevertCommit(SelectedCommit.Sha);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {
@@ -110,7 +117,7 @@ public partial class HistoryViewModel : ObservableObject
         try
         {
             _git.Reset(mode, SelectedCommit.Sha);
-            await (_parent?.RefreshAllAsync() ?? Task.CompletedTask);
+            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
         }
         catch (Exception ex)
         {

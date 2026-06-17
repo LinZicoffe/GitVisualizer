@@ -1,17 +1,34 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using GitVisualizer.Helpers;
+using GitVisualizer.Messages;
 using GitVisualizer.Models;
 using GitVisualizer.Services;
 
 namespace GitVisualizer.ViewModels;
 
-public partial class MainViewModel : ObservableObject, IDisposable
+/// <summary>
+/// 主协调器 ViewModel。负责仓库生命周期（Open/Clone/Init）、刷新分发、
+/// GitHub 登录与远程操作的 UI 包装。
+/// <para>B 阶段架构整改后：
+/// <list type="bullet">
+/// <item>实现 <see cref="IRefreshCoordinator"/> 与 <see cref="IRemoteManagerHost"/>，
+///   子 VM 经接口请求刷新/远程操作，不再反向持有本类（消除 P1-2 双向强耦合）。</item>
+/// <item>远程网络细节移至 <see cref="IRemoteOperationsService"/>，本类仅保留 UI 薄包装
+///   （IsBusy/StatusText/凭据危险确认/Refresh），回归协调器职责（消除 P1-3 God Object）。</item>
+/// <item>提交选中经 <see cref="CommitSelectedMessage"/> 广播，远程管理请求经
+///   <see cref="OpenRemoteManagerRequestedMessage"/> 广播，由本类订阅。</item>
+/// </list></para>
+/// </summary>
+public partial class MainViewModel : ObservableObject, IRefreshCoordinator, IRemoteManagerHost,
+    IRecipient<CommitSelectedMessage>, IRecipient<OpenRemoteManagerRequestedMessage>, IDisposable
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
-    private readonly ICredentialStore _credentials;
     private readonly IGitHubService _github;
+    private readonly IRemoteOperationsService _remote;
+    private readonly IMessenger _messenger;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     // P0-3：应用级取消令牌。App.OnExit 时 Cancel()，所有长跑操作（Clone/Fetch/Pull/Push/Refresh）
@@ -30,8 +47,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(
         IDialogService dialogs,
         IGitService git,
-        ICredentialStore credentials,
         IGitHubService github,
+        IRemoteOperationsService remote,
+        IMessenger messenger,
         GitHubLoginViewModel gitHubLogin,
         RepositorySidebarViewModel repositorySidebar,
         HistoryViewModel history,
@@ -40,19 +58,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _dialogs = dialogs;
         _git = git;
-        _credentials = credentials;
         _github = github;
+        _remote = remote;
+        _messenger = messenger;
         GitHub = gitHubLogin;
         Sidebar = repositorySidebar;
         History = history;
         Changes = changes;
         CommitDetail = commitDetail;
 
-        // 回填父级引用：子 ViewModel 的命令（提交后刷新、点提交显示详情、Revert/Reset 联动）
-        // 依赖此引用。DI 单例注入下必须在构造完成后回填，否则 _parent 永远为 null。
-        history.SetParent(this);
-        changes.SetParent(this);
-        repositorySidebar.SetParent(this);
+        // B 阶段：回填协调器（类型为接口，解除子 VM 对具体 MainViewModel 的耦合，P1-2）。
+        history.SetCoordinator(this);
+        changes.SetCoordinator(this);
+        repositorySidebar.SetCoordinator(this, _remote);
+
+        // 订阅子 VM 广播的消息（提交选中、远程管理请求）
+        _messenger.RegisterAll(this);
     }
 
     public RepositorySidebarViewModel Sidebar { get; }
@@ -175,11 +196,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// IRefreshCoordinator 显式实现：供子 VM 经接口请求刷新，保留 await 语义。
+    /// 与无参 <see cref="RefreshAsync"/> 命令共用底层 RefreshAllAsync。
+    /// </summary>
+    Task IRefreshCoordinator.RefreshAsync(CancellationToken cancellationToken)
+        => RefreshAllAsync(cancellationToken);
+
+    /// <summary>
     /// 统一刷新入口：在后台线程做所有 Git I/O 和数据计算，
     /// 回到 UI 线程后分别交给各子 ViewModel 的 ApplySnapshot 赋值。
     /// </summary>
-    public async Task RefreshAllAsync()
+    public async Task RefreshAllAsync(CancellationToken cancellationToken = default)
     {
+        // 未传入 CT 时使用应用级取消令牌（与 Clone/Fetch 等保持一致的取消语义）
+        var ct = cancellationToken == default ? CancellationToken : cancellationToken;
         if (!_git.IsRepositoryOpen)
         {
             Repository = null;
@@ -259,28 +289,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void SelectCommit(CommitModel commit)
+    /// <summary>
+    /// B2 改造：接收 History 广播的提交选中消息，转发给 CommitDetail 加载详情。
+    /// 替代原 SelectCommit(CommitModel) 的父级中转方法。
+    /// fire-and-forget：竞态防护与异常处理在 ShowAsync 内完成（_showToken）。
+    /// </summary>
+    public void Receive(CommitSelectedMessage message)
     {
-        // 属性变更回调（OnSelectedCommitChanged）为同步触发，无法 await；
-        // 此处 fire-and-forget 触发异步加载，竞态防护与异常处理在 ShowAsync 内完成（_showToken）。
-        _ = CommitDetail.ShowAsync(commit);
+        _ = CommitDetail.ShowAsync(message.Value);
+    }
+
+    /// <summary>B 阶段：接收 Sidebar 的远程管理请求，打开对话框。
+    /// async void 是 IMessenger 事件处理器的合法形式（异常会被 Messenger 捕获）。</summary>
+    public async void Receive(OpenRemoteManagerRequestedMessage message)
+    {
+        await OpenRemoteManagerAsync();
     }
 
     // ── 远程网络操作（迭代2）──
+    // B3 改造：网络细节移至 IRemoteOperationsService，以下为 UI 薄包装
+    // （IsBusy/StatusText/凭据危险确认/Refresh），供 IRemoteManagerHost 与本类命令调用。
 
-    /// <summary>抓取远程仓库。在后台线程执行，进度更新到 StatusText。</summary>
-    public async Task FetchAsync(string remoteName, bool prune = false)
+    /// <summary>抓取远程仓库。UI 包装：IsBusy + 进度 + 刷新（IRemoteManagerHost 实现）。</summary>
+    public async Task FetchAsync(string remoteName)
     {
         if (!_git.IsRepositoryOpen) return;
-
-        // 若是私有仓库，先在 UI 线程确保凭据就绪
-        await EnsureCredentialAsync(remoteName);
-
         IsBusy = true;
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Fetch(remoteName, prune, progress, CancellationToken));
+            await _remote.FetchAsync(remoteName, prune: false, progress, CancellationToken);
             await RefreshAllAsync();
             StatusText = $"已抓取 {remoteName}。";
         }
@@ -295,47 +333,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>拉取并合并当前分支。</summary>
-    public async Task PullAsync()
+    /// <summary>推送当前分支。UI 包装：含危险确认（IRemoteManagerHost 实现不传 force）。</summary>
+    public async Task PushAsync(string remoteName)
     {
         if (!_git.IsRepositoryOpen) return;
-
-        await EnsureCredentialForCurrentUpstreamAsync();
-
         IsBusy = true;
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Pull(progress, CancellationToken));
-            await RefreshAllAsync();
-            StatusText = "Pull 完成。";
-        }
-        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
-        catch (Exception ex)
-        {
-            _dialogs.Error($"Pull 失败：{UrlHelper.RedactUrl(ex.Message)}");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    /// <summary>推送当前分支到指定远程。</summary>
-    public async Task PushAsync(string remoteName, string? branchName = null, bool force = false)
-    {
-        if (!_git.IsRepositoryOpen) return;
-        if (force && !_dialogs.ConfirmDanger(
-                $"将强制推送到 {remoteName}。远程历史可能被覆盖，且不可恢复。\n\n确认继续？"))
-            return;
-
-        await EnsureCredentialAsync(remoteName);
-
-        IsBusy = true;
-        try
-        {
-            var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Push(remoteName, branchName, force, progress, CancellationToken));
+            await _remote.PushAsync(remoteName, branchName: null, force: false, progress, CancellationToken);
             await RefreshAllAsync();
             StatusText = $"已推送至 {remoteName}。";
         }
@@ -350,16 +356,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>打开远程管理对话框。</summary>
+    /// <summary>IRemoteManagerHost.RefreshAsync：触发完整刷新。</summary>
+    Task IRemoteManagerHost.RefreshAsync() => RefreshAllAsync();
+
+    /// <summary>打开远程管理对话框。经 IRemoteManagerHost 回调本类的 UI 包装方法。</summary>
     [RelayCommand]
     public async Task OpenRemoteManagerAsync()
     {
         if (!_git.IsRepositoryOpen) return;
-        await _dialogs.ShowRemoteManagerAsync(
-            _git,
-            r => FetchAsync(r),
-            r => PushAsync(r, branchName: null, force: false),
-            RefreshAllAsync);
+        await _remote.OpenRemoteManagerAsync(this);
     }
 
     // ── GitHub 集成（账号登录 + 仓库管理）──
@@ -389,7 +394,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!ok) return;
         }
 
-        await _dialogs.ShowGitHubBrowserAsync(_github, CloneFromGitHubAsync);
+        await _remote.OpenGitHubBrowserAsync(CloneFromGitHubAsync);
     }
 
     /// <summary>从 GitHub 仓库克隆到本地（复用现有 Clone 逻辑）。</summary>
@@ -431,48 +436,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。
-    /// 方法体内均为同步逻辑（读 remote、弹模态框），无 await，故以返回 Task 的同步形式实现，
-    /// 避免无意义的 <c>async/await Task.CompletedTask</c> 死代码。
-    /// </summary>
-    private Task EnsureCredentialAsync(string remoteName)
-    {
-        RemoteInfo? remote = null;
-        try { remote = _git.GetRemotes().FirstOrDefault(r => r.Name == remoteName); }
-        catch (GitServiceException) { /* 仓库未就绪：跳过凭据预取，不阻塞后续网络操作 */ }
-
-        if (remote is null) return Task.CompletedTask;
-        // 通过 UrlHelper 解析 host，而非依赖具体类 LibGit2GitService（DIP）。
-        var host = UrlHelper.ExtractHost(remote.Url);
-        if (string.IsNullOrEmpty(host)) return Task.CompletedTask;
-
-        if (_credentials.Get(host) is null)
-        {
-            var cred = _dialogs.PromptCredential(host, Environment.UserName);
-            if (cred is null) throw new GitServiceException("用户取消了凭据输入。");
-            _credentials.Set(host, new GitCredential(cred.Value.username, cred.Value.token));
-        }
-        return Task.CompletedTask;
-    }
-
-    /// <summary>当前分支的上游远程凭据（Pull 用）。</summary>
-    private Task EnsureCredentialForCurrentUpstreamAsync()
-    {
-        string? upstreamRemote = null;
-        try
-        {
-            // 读取当前分支的 tracked remote 名 —— 借助 GetBranches
-            var head = _git.GetBranches().FirstOrDefault(b => b.IsHead);
-            upstreamRemote = head?.Upstream?.Split('/', StringSplitOptions.None).FirstOrDefault();
-        }
-        catch (GitServiceException) { /* 仓库未就绪：跳过 */ }
-
-        return string.IsNullOrEmpty(upstreamRemote)
-            ? Task.CompletedTask
-            : EnsureCredentialAsync(upstreamRemote);
-    }
-
-    /// <summary>
     /// P0-3：应用关闭时由 App.OnExit 调用。先取消所有长跑操作（CT 传播到 Clone/Fetch/Pull/Push/
     /// GitHub HTTP），再释放刷新锁。取消是协作式的——已在 libgit2 native 调用中的操作按保守策略
     /// 不会中途打断（避免损 .git），但其后的 UI 续作会丢弃。
@@ -480,6 +443,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        // 注销 Messenger：避免本对象被弱引用持有导致的延迟回调
+        _messenger.UnregisterAll(this);
         try { _appCts.Cancel(); } catch { /* 已 Dispose 则跳过 */ }
         _appCts.Dispose();
         _refreshLock.Dispose();
