@@ -25,6 +25,12 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // P0-3：先通知所有长跑操作取消（Clone/Fetch/Pull/Push/GitHub HTTP 经 CT 响应），
+        // 再 Dispose 容器，杜绝后台任务访问已释放的 _repo 导致 ObjectDisposedException。
+        // MainViewModel 不是 IDisposable 由容器管理，但它的 Dispose() 做取消协调，故显式调用。
+        try { _services.GetRequiredService<MainViewModel>().Dispose(); }
+        catch { /* 容器已释放或 VM 构造失败：跳过，不掩盖原始退出 */ }
+
         // IGitService 由 DI 容器管理, Dispose 时自动释放非托管资源
         _services.Dispose();
         base.OnExit(e);

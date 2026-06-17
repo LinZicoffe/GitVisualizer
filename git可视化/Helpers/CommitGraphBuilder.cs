@@ -78,6 +78,14 @@ public static class CommitGraphBuilder
                 }
             }
 
+            // P2-B criss-cross 修复：提交 c 落定 lane 后，清理其他仍指向 c.Sha 的活跃 lane。
+            // 场景：两条分支共享同样的两个父（criss-cross / octopus）时，多个 lane 会同时
+            // 指向同一 sha。IndexOf(c.Sha) 只命中第一个并复用，其余 lane 若不清理会永远残留
+            // （后续 IndexOf(null) 找不到它，它也不是 null），导致死 lane 泄漏、graph 越来越宽。
+            for (int k = 0; k < activeLanes.Count; k++)
+                if (k != lane && activeLanes[k] == c.Sha)
+                    activeLanes[k] = null;
+
             nodes.Add(new CommitGraphNode
             {
                 Commit = c,

@@ -21,7 +21,7 @@ public interface IGitService : IDisposable
 
     RepositoryInfo Init(string path, bool bare = false);
 
-    RepositoryInfo Clone(string sourceUrl, string destPath, string? branch = null, int? depth = null, IProgress<string>? progress = null);
+    RepositoryInfo Clone(string sourceUrl, string destPath, string? branch = null, int? depth = null, IProgress<string>? progress = null, CancellationToken cancellationToken = default);
 
     // —— 状态与暂存 ——
 
@@ -102,16 +102,16 @@ public interface IGitService : IDisposable
     // —— 网络传输（迭代2）——
 
     /// <summary>抓取远程（git fetch）。prune=true 时清理已删除的远程分支。</summary>
-    void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null);
+    void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null, CancellationToken cancellationToken = default);
 
     /// <summary>拉取并合并当前分支（git pull，合并策略）。</summary>
-    void Pull(IProgress<string>? progress = null);
+    void Pull(IProgress<string>? progress = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 推送当前分支到远程（git push）。
     /// branchName 为空时推送当前分支到其 upstream；force=true 强制推送。
     /// </summary>
-    void Push(string remoteName, string? branchName = null, bool force = false, IProgress<string>? progress = null);
+    void Push(string remoteName, string? branchName = null, bool force = false, IProgress<string>? progress = null, CancellationToken cancellationToken = default);
 
     // —— 标签 ——
 

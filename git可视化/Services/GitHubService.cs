@@ -37,7 +37,7 @@ public sealed class GitHubService : IGitHubService, IDisposable
     public string? CurrentUserLogin => _currentUserLogin;
     public int RateLimitRemaining => _rateLimitRemaining;
 
-    public async Task<GitHubUser> AuthenticateAsync(string token)
+    public async Task<GitHubUser> AuthenticateAsync(string token, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(token))
             throw new GitHubAuthException("Token 不能为空。");
@@ -46,9 +46,10 @@ public sealed class GitHubService : IGitHubService, IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/user");
         ApplyAuth(req, cleaned);
 
-        using var resp = await _http.SendAsync(req);
+        // P0-3：HttpClient 透传 CT，登录期间用户关窗/取消可即时中断网络 IO
+        using var resp = await _http.SendAsync(req, cancellationToken);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync();
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -76,23 +77,23 @@ public sealed class GitHubService : IGitHubService, IDisposable
         _credentials.Clear(Host);
     }
 
-    public async Task<IReadOnlyList<GitHubRepository>> ListMyRepositoriesAsync()
+    public async Task<IReadOnlyList<GitHubRepository>> ListMyRepositoriesAsync(CancellationToken cancellationToken = default)
     {
         EnsureAuthenticated();
         // type=owner 只要自己名下的；sort=updated 让最近活跃的排前面
         using var req = new HttpRequestMessage(HttpMethod.Get,
             $"{ApiBase}/user/repos?type=owner&sort=updated&direction=desc&per_page=100");
         ApplyAuth(req, _token!);
-        using var resp = await _http.SendAsync(req);
+        using var resp = await _http.SendAsync(req, cancellationToken);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync();
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
         EnsureSuccess(resp, body);
 
         return JsonSerializer.Deserialize<List<GitHubRepository>>(body, _json)
             ?? new List<GitHubRepository>();
     }
 
-    public async Task<GitHubRepository> CreateRepositoryAsync(CreateRepositoryRequest request)
+    public async Task<GitHubRepository> CreateRepositoryAsync(CreateRepositoryRequest request, CancellationToken cancellationToken = default)
     {
         EnsureAuthenticated();
         if (string.IsNullOrWhiteSpace(request.Name))
@@ -102,9 +103,9 @@ public sealed class GitHubService : IGitHubService, IDisposable
         ApplyAuth(req, _token!);
         req.Content = JsonContent.Create(request);
 
-        using var resp = await _http.SendAsync(req);
+        using var resp = await _http.SendAsync(req, cancellationToken);
         CaptureRateLimit(resp);
-        var body = await resp.Content.ReadAsStringAsync();
+        var body = await resp.Content.ReadAsStringAsync(cancellationToken);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -117,14 +118,14 @@ public sealed class GitHubService : IGitHubService, IDisposable
             ?? throw new GitHubApiException((int)resp.StatusCode, "无法解析创建结果。");
     }
 
-    public async Task<bool> CanAccessAsync(string fullName)
+    public async Task<bool> CanAccessAsync(string fullName, CancellationToken cancellationToken = default)
     {
         EnsureAuthenticated();
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/repos/{fullName}");
             ApplyAuth(req, _token!);
-            using var resp = await _http.SendAsync(req);
+            using var resp = await _http.SendAsync(req, cancellationToken);
             CaptureRateLimit(resp);
             return resp.IsSuccessStatusCode;
         }
@@ -134,7 +135,19 @@ public sealed class GitHubService : IGitHubService, IDisposable
         catch (TaskCanceledException) { return false; }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        // 卫语句：防止多次/并发 Dispose
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        _http.Dispose();
+        // P0-5：缩短 PAT 在托管堆的留存窗口（OnExit 只 Dispose 不 SignOut，
+        // 此前 token 会一直留到进程结束，可被内存转储恢复）
+        _token = null;
+        _currentUserLogin = null;
+        GC.SuppressFinalize(this);
+    }
+
+    private int _disposed;
 
     // ── 辅助 ──
 

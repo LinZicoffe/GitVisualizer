@@ -9,11 +9,14 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="280"/>
+            <!-- MinWidth 从 280 降到 160：三栏合计 480+12=492px，
+                 适配 MainWindow 中心列在默认窗口宽度下的可用空间（约 572px），
+                 避免右侧"已暂存"栏与提交按钮被水平裁切。列表项已有 TextTrimming 兜底。 -->
+            <ColumnDefinition Width="*" MinWidth="160"/>
             <ColumnDefinition Width="6"/>
-            <ColumnDefinition Width="*" MinWidth="280"/>
+            <ColumnDefinition Width="*" MinWidth="160"/>
             <ColumnDefinition Width="6"/>
-            <ColumnDefinition Width="*" MinWidth="280"/>
+            <ColumnDefinition Width="*" MinWidth="160"/>
         </Grid.ColumnDefinitions>
 
         <DockPanel Grid.Column="0">

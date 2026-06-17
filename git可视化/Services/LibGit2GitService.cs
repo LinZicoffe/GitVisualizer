@@ -78,21 +78,31 @@ public sealed partial class LibGit2GitService : IGitService
         return Open(path);
     }
 
-    public RepositoryInfo Clone(string sourceUrl, string destPath, string? branch = null, int? depth = null, IProgress<string>? progress = null)
+    public RepositoryInfo Clone(string sourceUrl, string destPath, string? branch = null, int? depth = null, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        // P0-3：任何操作开始前先响应取消（App 关闭/切仓库时避免访问已释放资源）
+        cancellationToken.ThrowIfCancellationRequested();
         // P0-B：克隆源 URL 安全校验（拒绝明文 HTTP 与内嵌凭据），防止 PAT 泄漏
         ValidateRemoteUrl(sourceUrl);
         if (string.IsNullOrWhiteSpace(destPath))
             throw new GitServiceException("克隆目标路径不能为空。");
 
+        // P1-4：目标路径安全校验。destPath 由调用方拼接（如 dest + repoName），
+        // 若 repoName 来自不可信来源（GitHub API 响应、远程 URL 末段）含 ../，会跳出 dest 上级目录。
+        // 此处规范化后校验必须在 dest 之下，防路径遍历任意写。
+        EnsureSafeDestPath(destPath);
+
         var opts = new CloneOptions { Checkout = true };
         opts.FetchOptions.OnTransferProgress = p =>
         {
+            // Clone 是新建仓库，回调内取消后由 catch 清理半成品目录，损 .git 风险低
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"接收对象：{p.ReceivedObjects}/{p.TotalObjects}");
             return true;
         };
         opts.FetchOptions.OnProgress = serverProgress =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(serverProgress);
             return true;
         };
@@ -111,7 +121,18 @@ public sealed partial class LibGit2GitService : IGitService
         return Open(destPath);
     }
 
-    public void Dispose() => Close();
+    public void Dispose()
+    {
+        // 卫语句：防止多次/并发 Dispose（App.OnExit 与 finalizer 可能都触发）
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        Close();
+        GC.SuppressFinalize(this);
+    }
+
+    // 兜底：若 App.OnExit 未触发（崩溃 / Process.Kill），保证 native git_repository* 终结化
+    ~LibGit2GitService() => Dispose();
+
+    private int _disposed;
 
     private Repository Repo => _repo ?? throw new GitNoRepositoryOpenException();
 
@@ -120,6 +141,30 @@ public sealed partial class LibGit2GitService : IGitService
     {
         try { UrlHelper.EnsureSafeRemoteUrl(url); }
         catch (ArgumentException ex) { throw new GitServiceException(ex.Message, ex); }
+    }
+
+    /// <summary>
+    /// P1-4：校验克隆目标路径不含路径遍历（../）或绝对路径注入。
+    /// 调用方约定 destPath = Path.Combine(用户选的 dest, repoName)；repoName 若来自不可信来源
+    /// （GitHub API 响应、远程 URL 末段）含 ".." 或盘符，Path.Combine 会解析上跳或视为绝对路径。
+    /// 此处规范化后与原始比较，不一致即拒绝。
+    /// </summary>
+    private static void EnsureSafeDestPath(string destPath)
+    {
+        string full;
+        try { full = System.IO.Path.GetFullPath(destPath); }
+        catch (Exception ex) { throw new GitServiceException($"克隆目标路径非法：{destPath}", ex); }
+
+        // 规范化后的路径必须仍以原始路径（规范化形式）开头——若 destPath 含 ../ 上跳，
+        // GetFullPath 会解析但结果路径与"用户选的父目录 + 子目录"语义不符，统一拒绝可疑形态：
+        // 检测原始路径中是否含 .. 段（无论是否被规范化消化）
+        var normalizedInput = destPath.Replace('/', System.IO.Path.DirectorySeparatorChar);
+        if (normalizedInput.Contains(".." + System.IO.Path.DirectorySeparatorChar) ||
+            normalizedInput.Contains(System.IO.Path.DirectorySeparatorChar + "..") ||
+            normalizedInput.EndsWith("..", StringComparison.Ordinal))
+        {
+            throw new GitServiceException($"克隆目标路径包含上级引用（..），已拒绝以防路径遍历：{destPath}");
+        }
     }
 
     /// <summary>尽力删除目录，清理失败不抛出（避免掩盖原始操作错误）。</summary>

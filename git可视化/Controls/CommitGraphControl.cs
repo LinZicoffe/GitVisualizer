@@ -124,10 +124,22 @@ public class CommitGraphControl : FrameworkElement
             foreach (var pSha in node.Commit.Parents)
             {
                 if (!_lookup.TryGetValue(pSha, out var info)) continue;
-                var pIndex = info.index;
-                if (pIndex < visibleStart - 5 || pIndex > visibleEnd + 5) continue;
 
+                // P1-A：边裁剪改用「边的垂直跨度与视口」几何相交判断，
+                // 替代原先「父节点索引是否在视口 ±5 行」的启发式。
+                // 旧启发式在长跨距合并（父节点远在视口上方）时会整条边跳过，
+                // 导致可见节点带悬空的未绘制入边。新判断只要边的任一段穿过视口即绘制。
+                var pIndex = info.index;
                 var py = (pIndex + 0.5) * RowHeight + offset;
+                var edgeTop = Math.Min(py, cy);
+                var edgeBottom = Math.Max(py, cy);
+                // 视口世界坐标范围（VerticalOffset 是 ListBox 滚动偏移）
+                var viewportTop = VerticalOffset;
+                var viewportBottom = VerticalOffset + RenderSize.Height;
+                // 边与视口无交集则跳过（±2 行余量容纳贝塞尔控制点的轻微溢出）
+                if (edgeBottom < viewportTop - RowHeight * 2 || edgeTop > viewportBottom + RowHeight * 2)
+                    continue;
+
                 var px = (info.lane + 0.5) * LaneWidth;
 
                 var pen = GetLanePen(info.lane);

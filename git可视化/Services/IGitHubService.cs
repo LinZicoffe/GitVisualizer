@@ -18,17 +18,17 @@ public interface IGitHubService
 
     /// <summary>用 PAT 验证并获取当前用户信息。成功后 token 写入凭据存储。</summary>
     /// <exception cref="GitHubAuthException">token 无效或被拒绝。</exception>
-    Task<GitHubUser> AuthenticateAsync(string token);
+    Task<GitHubUser> AuthenticateAsync(string token, CancellationToken cancellationToken = default);
 
     void SignOut();
 
-    Task<IReadOnlyList<GitHubRepository>> ListMyRepositoriesAsync();
+    Task<IReadOnlyList<GitHubRepository>> ListMyRepositoriesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>在 GitHub 上创建新仓库。</summary>
-    Task<GitHubRepository> CreateRepositoryAsync(CreateRepositoryRequest request);
+    Task<GitHubRepository> CreateRepositoryAsync(CreateRepositoryRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>校验当前 token 对指定仓库（owner/repo）的访问权限。</summary>
-    Task<bool> CanAccessAsync(string fullName);
+    Task<bool> CanAccessAsync(string fullName, CancellationToken cancellationToken = default);
 }
 
 public class GitHubAuthException : Exception

@@ -1,5 +1,5 @@
 using System.Windows;
-using Grid = System.Windows.Controls.Grid;
+using System.Windows.Controls;
 
 namespace GitVisualizer.Services;
 
@@ -11,34 +11,30 @@ public sealed class InputDialogWindow : Window
     {
         Title = title;
         Width = 420;
-        Height = 200;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
+        // 高度根据内容自适应：避免固定高度下控件被截断或与按钮重叠
+        SizeToContent = SizeToContent.Height;
 
-        var tb = new System.Windows.Controls.TextBox
+        var label = new TextBlock
+        {
+            Text = prompt,
+            Margin = new Thickness(16, 16, 16, 4)
+        };
+
+        var tb = new TextBox
         {
             Text = defaultValue,
-            Margin = new Thickness(16, 36, 16, 8),
+            Margin = new Thickness(16, 4, 16, 12),
             VerticalContentAlignment = VerticalAlignment.Center,
             FontSize = 14
         };
-        tb.SelectAll();
-        tb.Focus();
 
-        var label = new System.Windows.Controls.TextBlock
-        {
-            Text = prompt,
-            Margin = new Thickness(16, 12, 16, 0)
-        };
-
-        var okBtn = new System.Windows.Controls.Button
+        var okBtn = new Button
         {
             Content = "确定",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 12, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsDefault = true
         };
         okBtn.Click += (_, _) =>
@@ -47,24 +43,37 @@ public sealed class InputDialogWindow : Window
             DialogResult = true;
         };
 
-        var cancelBtn = new System.Windows.Controls.Button
+        var cancelBtn = new Button
         {
             Content = "取消",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 96, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsCancel = true
         };
 
-        var grid = new Grid();
-        grid.Children.Add(label);
-        grid.Children.Add(tb);
-        grid.Children.Add(okBtn);
-        grid.Children.Add(cancelBtn);
-        Content = grid;
+        // 按钮区：右对齐水平排列，停靠在底部
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(16, 0, 16, 16)
+        };
+        cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+        buttonRow.Children.Add(cancelBtn);
+        buttonRow.Children.Add(okBtn);
 
-        Loaded += (_, _) => tb.Focus();
+        // DockPanel：按钮区固定底部，主内容垂直流式排列（不重叠）
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(buttonRow, Dock.Bottom);
+        dock.Children.Add(buttonRow);
+
+        var content = new StackPanel();
+        content.Children.Add(label);
+        content.Children.Add(tb);
+        dock.Children.Add(content);
+
+        Content = dock;
+
+        Loaded += (_, _) => { tb.SelectAll(); tb.Focus(); };
     }
 }

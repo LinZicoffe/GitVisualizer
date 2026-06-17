@@ -23,7 +23,8 @@ public sealed partial class LibGit2GitService
             try { repo.Network.Remotes.Add(name, url.Trim()); }
             catch (Exception ex) when (ex is not GitServiceException)
             {
-                throw new GitServiceException($"添加远程失败：{ex.Message}", ex);
+                // 脱敏：错误消息可能含内嵌凭据的 URL
+                throw new GitServiceException($"添加远程失败：{UrlHelper.RedactUrl(ex.Message)}", ex);
             }
         }
     }
@@ -112,8 +113,10 @@ public sealed partial class LibGit2GitService
 
     // ── 网络传输 ──
 
-    public void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null)
+    public void Fetch(string remoteName, bool prune = false, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        // P0-3：操作开始前响应取消（保守策略：libgit2 中途取消无 .git 完整性保证，故仅入口检查）
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_repoLock)
         {
             var repo = Repo;
@@ -144,13 +147,16 @@ public sealed partial class LibGit2GitService
             }
             catch (Exception ex) when (ex is not GitServiceException)
             {
-                throw new GitServiceException($"抓取失败：{ex.Message}", ex);
+                // 脱敏：.git/config 残留的含 token URL 会随 LibGit2Sharp 错误消息弹窗
+                throw new GitServiceException($"抓取失败：{UrlHelper.RedactUrl(ex.Message)}", ex);
             }
         }
     }
 
-    public void Pull(IProgress<string>? progress = null)
+    public void Pull(IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        // P0-3：操作开始前响应取消（保守策略，理由同 Fetch）
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_repoLock)
         {
             var repo = Repo;
@@ -190,13 +196,16 @@ public sealed partial class LibGit2GitService
             }
             catch (Exception ex) when (ex is not GitServiceException)
             {
-                throw new GitServiceException($"Pull 失败：{ex.Message}", ex);
+                // 脱敏：错误消息可能含远程 URL 与内嵌凭据
+                throw new GitServiceException($"Pull 失败：{UrlHelper.RedactUrl(ex.Message)}", ex);
             }
         }
     }
 
-    public void Push(string remoteName, string? branchName = null, bool force = false, IProgress<string>? progress = null)
+    public void Push(string remoteName, string? branchName = null, bool force = false, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        // P0-3：操作开始前响应取消（保守策略，理由同 Fetch）
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_repoLock)
         {
             var repo = Repo;
@@ -245,7 +254,8 @@ public sealed partial class LibGit2GitService
             }
             catch (Exception ex) when (ex is not GitServiceException)
             {
-                throw new GitServiceException($"推送失败：{ex.Message}", ex);
+                // 脱敏：错误消息可能含远程 URL 与内嵌凭据
+                throw new GitServiceException($"推送失败：{UrlHelper.RedactUrl(ex.Message)}", ex);
             }
         }
     }

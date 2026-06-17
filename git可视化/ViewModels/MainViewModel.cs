@@ -6,13 +6,26 @@ using GitVisualizer.Services;
 
 namespace GitVisualizer.ViewModels;
 
-public partial class MainViewModel : ObservableObject
+public partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly IDialogService _dialogs;
     private readonly IGitService _git;
     private readonly ICredentialStore _credentials;
     private readonly IGitHubService _github;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
+
+    // P0-3：应用级取消令牌。App.OnExit 时 Cancel()，所有长跑操作（Clone/Fetch/Pull/Push/Refresh）
+    // 通过 CancellationToken 响应，避免后台任务访问已 Dispose 的 _repo 导致崩溃。
+    private readonly CancellationTokenSource _appCts = new();
+
+    // P1-1：仓库切换代际令牌。Open/Clone/Init 时自增；后台任务回 UI 前若代际已变则丢弃快照，
+    // 避免用户在等待期间切换仓库后被旧结果覆盖。
+    private long _repoGeneration;
+
+    private int _disposed;
+
+    /// <summary>暴露给子 ViewModel 与 App 关闭流程的取消令牌。</summary>
+    public CancellationToken CancellationToken => _appCts.Token;
 
     public MainViewModel(
         IDialogService dialogs,
@@ -71,12 +84,17 @@ public partial class MainViewModel : ObservableObject
         var path = _dialogs.PickFolder("选择要打开的 Git 仓库根目录");
         if (string.IsNullOrEmpty(path)) return;
 
+        var gen = ++_repoGeneration;
         try
         {
-            var info = _git.Open(path);
+            // Open 内含 Summarize（全工作区扫描），大仓库会阻塞 UI，故放后台
+            var info = await Task.Run(() => _git.Open(path));
+            // P1-1：等待期间用户切换了仓库，丢弃此结果
+            if (gen != _repoGeneration) return;
             Repository = info;
             await RefreshAllAsync();
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
             _dialogs.Error($"打开失败：{ex.Message}");
@@ -100,17 +118,30 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        // 后台执行 Clone：底层 Repository.Clone 阻塞，大仓库会冻结 UI 数分钟。
+        // 进度经 Progress<T> 回到 UI 线程更新 StatusText（与 CloneFromGitHubAsync 一致）。
+        var gen = ++_repoGeneration;
+        IsBusy = true;
         try
         {
             StatusText = "正在克隆…";
-            var info = _git.Clone(url, targetPath);
+            var progress = new Progress<string>(msg => StatusText = msg);
+            var info = await Task.Run(() => _git.Clone(url, targetPath, null, null, progress, CancellationToken));
+            // P1-1：等待期间用户切换了仓库，丢弃此结果
+            if (gen != _repoGeneration) return;
             Repository = info;
             await RefreshAllAsync();
             _dialogs.Inform($"克隆成功：{info.Path}");
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
-            _dialogs.Error($"克隆失败：{ex.Message}");
+            // 错误消息脱敏：LibGit2Sharp 传输错误常含完整 URL，可能内嵌凭据
+            _dialogs.Error($"克隆失败：{UrlHelper.RedactUrl(ex.Message)}");
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -120,13 +151,17 @@ public partial class MainViewModel : ObservableObject
         var path = _dialogs.PickFolder("选择要在哪里初始化新仓库");
         if (string.IsNullOrEmpty(path)) return;
 
+        var gen = ++_repoGeneration;
         try
         {
-            var info = _git.Init(path);
+            // Init 内部 Directory.CreateDirectory + Repository.Init + Open，统一放后台避免阻塞 UI
+            var info = await Task.Run(() => _git.Init(path));
+            if (gen != _repoGeneration) return;
             Repository = info;
             await RefreshAllAsync();
             _dialogs.Inform($"已初始化空仓库：{info.Path}");
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             _dialogs.Error($"初始化失败：{ex.Message}");
@@ -159,6 +194,8 @@ public partial class MainViewModel : ObservableObject
             // 捕获主 VM 数据（过滤器等），在 Task.Run 内只读使用
             var historyFilter = History.Filter;
             var historyMaxRows = History.MaxRows;
+            // P1-1：捕获刷新发起时的代际，Phase 2 赋值前校验
+            var gen = _repoGeneration;
 
             // Phase 1：后台线程 —— 所有 Git 读取 + 纯计算
             var snapshot = await Task.Run(() =>
@@ -202,12 +239,15 @@ public partial class MainViewModel : ObservableObject
             });
 
             // Phase 2：UI 线程 —— 属性赋值
+            // P1-1：刷新期间用户切换了仓库，丢弃此快照（避免显示已关闭仓库的旧数据）
+            if (gen != _repoGeneration) return;
             Repository = snapshot.Info;
             Sidebar.ApplySnapshot(snapshot);
             Changes.ApplySnapshot(snapshot);
             History.ApplySnapshot(snapshot);
             CommitDetail.Clear();
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
             _dialogs.Error($"刷新失败：{ex.Message}");
@@ -240,13 +280,14 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Fetch(remoteName, prune, progress));
+            await Task.Run(() => _git.Fetch(remoteName, prune, progress, CancellationToken));
             await RefreshAllAsync();
             StatusText = $"已抓取 {remoteName}。";
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
-            _dialogs.Error($"抓取失败：{ex.Message}");
+            _dialogs.Error($"抓取失败：{UrlHelper.RedactUrl(ex.Message)}");
         }
         finally
         {
@@ -265,13 +306,14 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Pull(progress));
+            await Task.Run(() => _git.Pull(progress, CancellationToken));
             await RefreshAllAsync();
             StatusText = "Pull 完成。";
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
-            _dialogs.Error($"Pull 失败：{ex.Message}");
+            _dialogs.Error($"Pull 失败：{UrlHelper.RedactUrl(ex.Message)}");
         }
         finally
         {
@@ -293,13 +335,14 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(msg => StatusText = msg);
-            await Task.Run(() => _git.Push(remoteName, branchName, force, progress));
+            await Task.Run(() => _git.Push(remoteName, branchName, force, progress, CancellationToken));
             await RefreshAllAsync();
             StatusText = $"已推送至 {remoteName}。";
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
-            _dialogs.Error($"推送失败：{ex.Message}");
+            _dialogs.Error($"推送失败：{UrlHelper.RedactUrl(ex.Message)}");
         }
         finally
         {
@@ -363,19 +406,23 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        var gen = ++_repoGeneration;
         try
         {
             StatusText = $"正在从 GitHub 克隆 {repo.FullName}…";
             IsBusy = true;
             // 凭据已在登录时存入 store，Clone 走 LibGit2Sharp 时自动复用
-            var info = await Task.Run(() => _git.Clone(repo.CloneUrl, targetPath, repo.DefaultBranch, null));
+            var info = await Task.Run(() => _git.Clone(repo.CloneUrl, targetPath, repo.DefaultBranch, null, null, CancellationToken));
+            // P1-1：等待期间用户切换了仓库，丢弃此结果
+            if (gen != _repoGeneration) return;
             Repository = info;
             await RefreshAllAsync();
             _dialogs.Inform($"克隆成功：{info.Path}");
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
-            _dialogs.Error($"克隆失败：{ex.Message}");
+            _dialogs.Error($"克隆失败：{UrlHelper.RedactUrl(ex.Message)}");
         }
         finally
         {
@@ -423,6 +470,20 @@ public partial class MainViewModel : ObservableObject
         return string.IsNullOrEmpty(upstreamRemote)
             ? Task.CompletedTask
             : EnsureCredentialAsync(upstreamRemote);
+    }
+
+    /// <summary>
+    /// P0-3：应用关闭时由 App.OnExit 调用。先取消所有长跑操作（CT 传播到 Clone/Fetch/Pull/Push/
+    /// GitHub HTTP），再释放刷新锁。取消是协作式的——已在 libgit2 native 调用中的操作按保守策略
+    /// 不会中途打断（避免损 .git），但其后的 UI 续作会丢弃。
+    /// </summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        try { _appCts.Cancel(); } catch { /* 已 Dispose 则跳过 */ }
+        _appCts.Dispose();
+        _refreshLock.Dispose();
+        GC.SuppressFinalize(this);
     }
 }
 

@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using Grid = System.Windows.Controls.Grid;
 
 namespace GitVisualizer.Services;
 
@@ -20,32 +19,31 @@ public sealed class CredentialDialogWindow : Window
     {
         Title = "远程凭据";
         Width = 460;
-        Height = 260;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
+        // 高度根据内容自适应：info 文本含 {host} 且 TextWrapping=Wrap，
+        // host 较长折行会增高该区域，固定高度下会与下方控件纵向重叠。
+        SizeToContent = SizeToContent.Height;
 
         var info = new TextBlock
         {
             Text = $"请输入访问 {host} 的凭据。\nGitHub 需使用 Personal Access Token（非账号密码）。",
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(16, 12, 16, 4),
+            Margin = new Thickness(16, 16, 16, 4),
             Opacity = 0.8
         };
 
-        var userLabel = new TextBlock { Text = "用户名 (Username)", Margin = new Thickness(16, 8, 16, 2) };
-        _userBox = new TextBox { Text = defaultUsername, Margin = new Thickness(16, 24, 16, 8), FontSize = 14 };
+        var userLabel = new TextBlock { Text = "用户名 (Username)", Margin = new Thickness(16, 0, 16, 2) };
+        _userBox = new TextBox { Text = defaultUsername, Margin = new Thickness(16, 4, 16, 12), FontSize = 14 };
 
-        var tokenLabel = new TextBlock { Text = "访问令牌 (Token)", Margin = new Thickness(16, 4, 16, 2) };
-        _tokenBox = new PasswordBox { Margin = new Thickness(16, 24, 16, 8), FontSize = 14 };
+        var tokenLabel = new TextBlock { Text = "访问令牌 (Token)", Margin = new Thickness(16, 0, 16, 2) };
+        _tokenBox = new PasswordBox { Margin = new Thickness(16, 4, 16, 12), FontSize = 14 };
 
         var okBtn = new Button
         {
             Content = "确定",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 12, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsDefault = true
         };
         okBtn.Click += (_, _) =>
@@ -65,21 +63,34 @@ public sealed class CredentialDialogWindow : Window
             Content = "取消",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 96, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsCancel = true
         };
 
-        var grid = new Grid();
-        grid.Children.Add(info);
-        grid.Children.Add(userLabel);
-        grid.Children.Add(_userBox);
-        grid.Children.Add(tokenLabel);
-        grid.Children.Add(_tokenBox);
-        grid.Children.Add(okBtn);
-        grid.Children.Add(cancelBtn);
-        Content = grid;
+        // 按钮区：右对齐水平排列，停靠在底部
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(16, 0, 16, 16)
+        };
+        cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+        buttonRow.Children.Add(cancelBtn);
+        buttonRow.Children.Add(okBtn);
+
+        // DockPanel：按钮区固定底部，主内容垂直流式排列（不重叠）
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(buttonRow, Dock.Bottom);
+        dock.Children.Add(buttonRow);
+
+        var content = new StackPanel();
+        content.Children.Add(info);
+        content.Children.Add(userLabel);
+        content.Children.Add(_userBox);
+        content.Children.Add(tokenLabel);
+        content.Children.Add(_tokenBox);
+        dock.Children.Add(content);
+
+        Content = dock;
 
         Loaded += (_, _) => _userBox.Focus();
     }

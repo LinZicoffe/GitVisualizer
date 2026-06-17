@@ -22,10 +22,16 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
+            <!--
+              Width 不硬编码：CommitGraphControl.MeasureOverride 会按 (maxLane+1)*LaneWidth
+              返回期望宽度，外层 Grid ColumnDefinition Width="Auto" 会采纳。
+              原硬编码 Width="160"（约 7 lanes）会裁切超过 6 条并发分支的仓库右侧 lane。
+              ClipToBounds 保留：贝塞尔控制点可能略超控件边界。
+            -->
             <controls:CommitGraphControl Grid.Column="0" x:Name="GraphHost"
                                          Nodes="{Binding GraphNodes}"
                                          VerticalOffset="{Binding VerticalOffset, ElementName=HistoryScroll, Mode=OneWay}"
-                                         Width="160" ClipToBounds="True"/>
+                                         ClipToBounds="True"/>
 
             <ListBox Grid.Column="1" x:Name="HistoryList"
                      ItemsSource="{Binding Commits}"

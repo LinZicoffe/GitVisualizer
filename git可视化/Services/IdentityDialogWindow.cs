@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace GitVisualizer.Services;
 
@@ -11,24 +12,22 @@ public sealed class IdentityDialogWindow : Window
     {
         Title = "提交身份";
         Width = 440;
-        Height = 240;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
+        // 高度根据内容自适应：避免固定高度下控件被截断或与按钮重叠
+        SizeToContent = SizeToContent.Height;
 
-        var nameLabel = new System.Windows.Controls.TextBlock { Text = "姓名 (user.name)", Margin = new Thickness(16, 16, 16, 2) };
-        var nameBox = new System.Windows.Controls.TextBox { Text = defaultName, Margin = new Thickness(16, 24, 16, 8), FontSize = 14 };
+        var nameLabel = new TextBlock { Text = "姓名 (user.name)", Margin = new Thickness(16, 16, 16, 2) };
+        var nameBox = new TextBox { Text = defaultName, Margin = new Thickness(16, 4, 16, 12), FontSize = 14 };
 
-        var emailLabel = new System.Windows.Controls.TextBlock { Text = "邮箱 (user.email)", Margin = new Thickness(16, 8, 16, 2) };
-        var emailBox = new System.Windows.Controls.TextBox { Text = defaultEmail, Margin = new Thickness(16, 24, 16, 8), FontSize = 14 };
+        var emailLabel = new TextBlock { Text = "邮箱 (user.email)", Margin = new Thickness(16, 0, 16, 2) };
+        var emailBox = new TextBox { Text = defaultEmail, Margin = new Thickness(16, 4, 16, 12), FontSize = 14 };
 
-        var okBtn = new System.Windows.Controls.Button
+        var okBtn = new Button
         {
             Content = "确定",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 12, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsDefault = true
         };
         okBtn.Click += (_, _) =>
@@ -43,25 +42,39 @@ public sealed class IdentityDialogWindow : Window
             DialogResult = true;
         };
 
-        var cancelBtn = new System.Windows.Controls.Button
+        var cancelBtn = new Button
         {
             Content = "取消",
             Width = 80,
             Height = 32,
-            Margin = new Thickness(0, 0, 96, 12),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
             IsCancel = true
         };
 
-        var grid = new System.Windows.Controls.Grid();
-        grid.Children.Add(nameLabel);
-        grid.Children.Add(nameBox);
-        grid.Children.Add(emailLabel);
-        grid.Children.Add(emailBox);
-        grid.Children.Add(okBtn);
-        grid.Children.Add(cancelBtn);
-        Content = grid;
+        // 按钮区：右对齐水平排列，停靠在底部
+        var buttonRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(16, 0, 16, 16)
+        };
+        cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+        buttonRow.Children.Add(cancelBtn);
+        buttonRow.Children.Add(okBtn);
+
+        // DockPanel：按钮区固定底部，主内容垂直流式排列（不重叠）
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(buttonRow, Dock.Bottom);
+        dock.Children.Add(buttonRow);
+
+        var content = new StackPanel();
+        content.Children.Add(nameLabel);
+        content.Children.Add(nameBox);
+        content.Children.Add(emailLabel);
+        content.Children.Add(emailBox);
+        dock.Children.Add(content);
+
+        Content = dock;
+
+        Loaded += (_, _) => nameBox.Focus();
     }
 }
-
