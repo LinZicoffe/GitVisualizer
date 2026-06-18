@@ -148,6 +148,12 @@ dotnet test GitVisualizer.Tests/GitVisualizer.Tests.csproj
 - **异常不静默**：`DiscardWorkspaceChanges`（按状态分流：未跟踪→删文件，已跟踪→Checkout）等收集所有失败路径，**禁止吞异常**；空 `catch` 需收窄到具体异常类型（如 `GitServiceException`）。
 - **CommitDetail 异步竞态**：`ShowAsync` 用 `_showToken` 防护，快速切换提交时丢弃过期 Diff 结果。`SelectCommit` 是同步回调，fire-and-forget 触发 `ShowAsync`。
 - **GitHubService 资源**：实现 `IDisposable`，异常仅捕获网络层（`HttpRequestException` / `TaskCanceledException`），`ExtractMessage` 失败返回固定文案而非回显 body。
+- **Push force 语义（P0，勿复发）**：`Push` 的 refspec objectSpecifier 前导 `+`（允许非快进覆盖远程）**必须由 `force` 参数决定**（`force ? "+" : ""`）。历史 bug 是无条件 `+`，导致**所有普通 push 静默强推**、覆盖远程他人提交。回归测试 `GitVisualizer.Tests/PushForceBehaviorTests.cs` 守护。
+- **`async void` IMessenger 接收器必须包 try/catch**：`WeakReferenceMessenger` **不捕获**接收器异常，`async void Receive(...)` 的未处理异常会冒泡到 `DispatcherUnhandledException` 致崩溃。`MainViewModel.Receive(OpenRemoteManagerRequestedMessage)` 是正确范式（try/catch + `OperationCanceledException` 静默）。
+- **`Dispose` 非阻塞**：`LibGit2GitService.Dispose` 用 `Monitor.TryEnter(_repoLock, 5s)` 而非阻塞 `Close()`——后台网络操作持锁时无限等待会冻结应用退出。超时未获锁则跳过显式释放，交进程退出回收 native 句柄。
+- **子 VM 长操作复用应用级 CT**：`IRefreshCoordinator` 暴露 `CancellationToken`（`App.OnExit` 时 Cancel）。侧栏 fetch/push 等命令**必须**复用它并在 `OperationCanceledException` 静默，与 Clone/Fetch/Pull/Push 取消语义一致。
+- **去重 `RetrieveStatus` 扫描**：`RefreshAllAsync` 先 `GetStatus()` 再把 `status.Count` 传给 `Summarize(int? pendingChanges)`，避免两次全工作区扫描。独立调用 `Summarize()`（Open/Clone/Init）不传值则自行扫描。
+- **窗口层错误消息脱敏**：`RemoteManagementWindow` / `GitHubBrowserWindow` 的状态栏错误消息**必须**经 `UrlHelper.RedactUrl`，与 VM 层一致。
 - **测试项目未在 .sln**（见命令坑 1）。
 
 ## MCP 工具使用（Roslyn LSP）

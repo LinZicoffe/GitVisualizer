@@ -173,17 +173,18 @@ public sealed partial class LibGit2GitService
         }
     }
 
-    public RepositoryInfo Summarize()
+    public RepositoryInfo Summarize(int? pendingChanges = null)
     {
         lock (_repoLock)
         {
             var repo = Repo;
-            var status = repo.RetrieveStatus(new StatusOptions
+            // 调用方（RefreshAllAsync）已通过 GetStatus 扫描过一次工作区，传入计数避免此处重复扫描；
+            // 独立调用（Open/Clone/Init）不传值时自行扫描一次。
+            int pending = pendingChanges ?? repo.RetrieveStatus(new StatusOptions
             {
                 IncludeUntracked = true,
                 RecurseUntrackedDirs = true
-            });
-            int pending = status.Count();
+            }).Count();
 
             string? headBranch = null;
             string? headSha = null;

@@ -229,8 +229,10 @@ public sealed partial class LibGit2GitService
             // object specifier：refs/heads/<branch>
             var isHead = ReferenceEquals(branch, repo.Head);
             var branchRef = isHead ? repo.Head.FriendlyName : branch.FriendlyName;
-            var objectSpecifier = $"+refs/heads/{branchRef}:refs/heads/{branchRef}";
-            // 前导 '+' 表示允许非快进（force 时才真正覆盖）
+            // P0：前导 '+' 表示允许非快进（force push 会覆盖远程提交）。历史 bug 是无条件 '+',
+            // 导致所有普通 push 都静默强推、覆盖远程他人提交。此处严格按 force 开关决定，杜绝数据丢失。
+            var forcePrefix = force ? "+" : string.Empty;
+            var objectSpecifier = $"{forcePrefix}refs/heads/{branchRef}:refs/heads/{branchRef}";
 
             // LibGit2Sharp 在部分引用推送失败（非快进、权限不足等）时不抛异常，
             // 仅回调 OnPushStatusError。记录错误并在结束后转为异常，避免上层误判推送成功。

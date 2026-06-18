@@ -60,7 +60,9 @@ git可视化/
 │   ├── IGitService.cs              #   Git 操作抽象接口（IDisposable）
 │   ├── IDialogService.cs           #   对话框抽象接口
 │   ├── IGitHubService.cs           #   GitHub REST API 抽象
-│   ├── ICredentialStore.cs         #   PAT 凭据存储抽象（线程安全）
+│   ├── ICredentialStore.cs         #   PAT 凭据存储抽象（线程安全，IDisposable）
+│   ├── IRefreshCoordinator.cs      #   刷新协调抽象（子 VM 经它请求刷新，解耦父 VM）
+│   ├── IRemoteOperationsService.cs #   远程操作抽象（Fetch/Pull/Push/远程管理/GitHub浏览）
 │   ├── LibGit2GitService.cs        #   主实现（构造/_repoLock/签名/路径解析/Close/Clone/ValidateRemoteUrl）
 │   ├── LibGit2GitService.Status.cs #   partial: 状态/暂存/提交
 │   ├── LibGit2GitService.History.cs#   partial: 分支/历史/引用/Lane 图
@@ -68,13 +70,22 @@ git可视化/
 │   ├── LibGit2GitService.Network.cs#   partial: Fetch/Pull/Push/远程管理
 │   ├── LibGit2GitService.Misc.cs   #   partial: 标签/储藏/重置/配置/摘要
 │   ├── GitHubService.cs            #   GitHub API 实现（IDisposable）
+│   ├── RemoteOperationsService.cs  #   远程操作实现（从 MainVM 抽出，含凭据预取）
 │   ├── GitServiceException.cs      #   异常层次
 │   ├── DialogService.cs            #   对话框实现（WinForms + WPF）
 │   ├── InputDialogWindow.cs        #   文本输入对话框
-│   └── IdentityDialogWindow.cs     #   提交身份对话框
+│   ├── IdentityDialogWindow.cs     #   提交身份对话框
+│   ├── CredentialDialogWindow.cs   #   HTTPS 凭据输入对话框（PAT）
+│   ├── GitHubLoginDialog.cs        #   GitHub 登录对话框
+│   ├── GitHubBrowserWindow.xaml    #   GitHub 仓库浏览/创建/克隆
+│   └── RemoteManagementWindow.xaml #   远程管理（增删改 URL、Fetch/Push）
+│
+├── Messages/                       # VM 间解耦消息（CommunityToolkit IMessenger）
+│   ├── CommitSelectedMessage.cs    #   History 选中提交 → CommitDetail
+│   └── OpenRemoteManagerRequestedMessage.cs  # Sidebar → MainVM 打开远程管理
 │
 ├── ViewModels/                     # MVVM ViewModel 层（均直接继承 ObservableObject）
-│   ├── MainViewModel.cs            #   主 VM：仓库生命周期 + 异步刷新调度
+│   ├── MainViewModel.cs            #   主 VM：仓库生命周期 + 刷新协调（IRefreshCoordinator/IRemoteManagerHost）
 │   ├── RepositorySidebarViewModel.cs#   侧边栏：分支/远程/标签/储藏
 │   ├── HistoryViewModel.cs         #   历史列表 + 过滤 + 重置/Revert
 │   ├── ChangesViewModel.cs         #   三栏变更 + 提交
@@ -94,7 +105,7 @@ git可视化/
     ├── CommitGraphBuilder.cs       #   Lane 分配算法（拓扑排序，单遍构建）
     ├── Converters.cs               #   XAML 值转换器 + Lane 配色
     ├── Humanizer.cs                #   相对时间 / 短 SHA
-    └── UrlHelper.cs                #   远程 URL host 提取 / HTTPS 校验 / 脱敏
+    └── UrlHelper.cs                #   远程 URL host 提取 / HTTPS 校验 / UNC·file:// 拒绝 / 脱敏（Uri.TryCreate）
 ```
 
 ---
@@ -131,17 +142,27 @@ dotnet run --project git可视化/git可视化.csproj
 
 ```
 App.xaml.cs (BuildServices)
-  ├── IDialogService → DialogService        (单例)
-  ├── IGitService    → LibGit2GitService    (单例)
-  ├── MainViewModel                        (单例，注入上述服务 + 所有子 VM)
-  ├── RepositorySidebarViewModel            (单例，注入 IDialogService + IGitService)
-  ├── HistoryViewModel                     (同上)
-  ├── ChangesViewModel                     (同上)
-  ├── CommitDetailViewModel                (同上)
-  └── MainWindow                           (单例)
+  ├── IDialogService          → DialogService            (单例)
+  ├── ICredentialStore        → InMemoryCredentialStore  (单例, IDisposable)
+  ├── IGitService             → LibGit2GitService        (单例, IDisposable)
+  ├── IGitHubService          → GitHubService            (单例, IDisposable)
+  ├── IRemoteOperationsService → RemoteOperationsService (单例, 从 MainVM 抽出)
+  ├── IMessenger              → WeakReferenceMessenger   (单例, VM 间解耦通信)
+  ├── MainViewModel                                       (单例, 注入上述服务 + 所有子 VM)
+  │     实现 IRefreshCoordinator / IRemoteManagerHost / IRecipient<...>
+  ├── RepositorySidebarViewModel                          (单例, 注入 IDialogService + IGitService + IMessenger)
+  │     SetCoordinator 回填 IRefreshCoordinator + IRemoteOperationsService
+  ├── HistoryViewModel                                    (单例, 注入 IDialogService + IGitService + IMessenger)
+  │     SetCoordinator 回填 IRefreshCoordinator
+  ├── ChangesViewModel                                    (同上)
+  ├── CommitDetailViewModel                               (单例, 注入 IDialogService + IGitService)
+  └── MainWindow                                          (单例)
 ```
 
 `IGitService` 为单例——打开新仓库时内部自动 `Close()` 旧实例，避免非托管资源泄漏。
+
+> **VM 间解耦（迭代 2 加固）**：子 ViewModel 不再反向持有具体 `MainViewModel` 类型。刷新经 `IRefreshCoordinator` 接口（保留 `await` 语义），提交选中经 `CommitSelectedMessage` 广播（CommitDetail 由 MainVM 订阅转发），远程管理请求经 `OpenRemoteManagerRequestedMessage`。DI 单例下的构造器循环依赖通过构造后 `SetCoordinator(...)` 回填接口解决（类型安全，非具体类）。
+
 
 ### 异步刷新模式
 
@@ -149,6 +170,7 @@ App.xaml.cs (BuildServices)
 
 ```
 ┌─ Phase 1: Task.Run (后台线程) ────────────────────────┐
+│  捕获 _repoGeneration + CancellationToken              │
 │  git.Summarize()          ← 仓库摘要                   │
 │  git.GetBranches()        ← 分支列表                   │
 │  git.GetHistory()         ← 提交历史 + Lane 图构建      │
@@ -158,6 +180,7 @@ App.xaml.cs (BuildServices)
 └────────────────────────────────────────────────────────┘
                          ↓ await
 ┌─ Phase 2: UI 线程 ────────────────────────────────────┐
+│  if (gen != _repoGeneration) return;  ← 仓库已切换则丢弃 │
 │  Repository = snapshot.Info                            │
 │  Sidebar.ApplySnapshot(snapshot)                       │
 │  History.ApplySnapshot(snapshot)                       │
@@ -168,9 +191,14 @@ App.xaml.cs (BuildServices)
 
 这样所有 Git I/O 和计算在后台线程执行，UI 线程仅做集合赋值，大仓库也不会卡顿。
 
+> **仓库切换代际令牌（`_repoGeneration`）**：Open / Clone / Init 时自增；后台任务回 UI 前若代际已变则丢弃快照，避免用户在刷新/克隆等待期间切换仓库后被旧结果覆盖（P1 快照错配）。所有长跑操作（Clone / Fetch / Pull / Push / GitHub HTTP）经 `CancellationToken` 响应取消，`App.OnExit` 先 Cancel 再 Dispose。
+
+
 ### 线程安全（IGitService 单例）
 
-libgit2 的 `Repository` **非线程安全**，而 `IGitService` 是 DI 单例——后台刷新（`Task.Run`）、UI 线程、Fetch/Pull/Push 会并发访问同一 `_repo`。`LibGit2GitService` 用 `private readonly object _repoLock`（可重入 `Monitor`）串行化所有 `_repo` 访问，杜绝崩溃 / 索引损坏 / 脏读。选 `lock` 而非 `SemaphoreSlim` 是因为内部调用链（`Open→Summarize`、`DiffCommitVsParent→DiffCommits`）需同线程重入。
+libgit2 的 `Repository` **非线程安全**，而 `IGitService` 是 DI 单例——后台刷新（`Task.Run`）、UI 线程、Fetch/Pull/Push 会并发访问同一 `_repo`。`LibGit2GitService` 用 `private readonly object _repoLock`（可重入 `Monitor`）串行化所有 `_repo` 访问，包括 `IsRepositoryOpen` / `RepositoryPath` 属性（避免 `CloseCore()` 并发 Dispose 时读到半释放对象），杜绝崩溃 / 索引损坏 / 脏读。选 `lock` 而非 `SemaphoreSlim` 是因为内部调用链（`Open→Summarize`、`DiffCommitVsParent→DiffCommits`）需同线程重入。
+
+长跑操作（Clone / Fetch / Pull / Push）支持协作式取消——`IGitService` 4 个方法接收 `CancellationToken`：Clone 在 libgit2 回调内检查取消（新建仓库可安全清理半成品），Fetch / Pull / Push 仅入口检查（保守策略，不在 native 调用中途打断以免损 `.git`）。GitHub HTTP 调用经 `HttpClient.SendAsync(req, ct)` 真正可取消。
 
 ### Git 操作抽象
 
@@ -235,10 +263,19 @@ services.AddSingleton<MyViewModel>();
 
 - 所有破坏性操作（Hard Reset、删除分支、清理未跟踪文件、丢弃改动）**必须**经过二次确认对话框
 - 提交前自动校验 `user.name` / `user.email`，缺失时弹窗引导配置
-- **远程 URL 安全校验**：克隆 / 添加 / 改远程 URL 一律经 `UrlHelper.EnsureSafeRemoteUrl`——仅放行 HTTPS 与本地路径，**拒绝明文 HTTP 与内嵌 `user:pass@` 的 URL**，防止 Personal Access Token 经明文信道或钓鱼远程泄漏
-- **错误脱敏**：网络 / 克隆错误消息经 `UrlHelper.RedactUrl` 剥离内嵌凭据后再展示，避免 token 被打印到弹窗
-- **资源释放**：`GitHubService` / `LibGit2GitService` 实现 `IDisposable`；二者为 DI 单例，容器关闭时自动 Dispose
+- **远程 URL 安全校验**：克隆 / 添加 / 改远程 URL 一律经 `UrlHelper.EnsureSafeRemoteUrl`——基于 `Uri.TryCreate` 规范化，**仅放行 HTTPS 与本地盘符/POSIX 路径**，拒绝：
+  - 明文 `http://`（凭据明文传输）
+  - 内嵌 `user:pass@` / `token@` 的 userinfo（`Uri.UserInfo` 检测）
+  - **UNC 网络路径 `\\server\share`**（SMB 出站会泄漏 NTLM 哈希）
+  - **`file://` 协议**（克隆流程不应访问本地 file URI，请用「打开仓库」）
+  - 大小写混合 scheme 绕过、IDN 同形 host（由 `Uri` 规范化覆盖）
+- **错误脱敏**：所有远程操作（Clone / Fetch / Pull / Push / AddRemote）的异常消息经 `UrlHelper.RedactUrl` 剥离内嵌凭据后再展示，避免 `.git/config` 残留的含 token URL 经 LibGit2Sharp 错误消息弹窗泄漏；`RemoteManagementWindow` / `GitHubBrowserWindow` 的状态栏错误消息同样脱敏
+- **Push 非快进保护**：普通 push（`force:false`）对非快进远程会**失败而非覆盖**，只有显式 force push 才改写远程历史——refspec 前导 `+`（允许非快进）严格由 `force` 开关决定，回归测试 `PushForceBehaviorTests` 守护
+- **克隆目标路径校验**：`LibGit2GitService.Clone` 经 `EnsureSafeDestPath` 拒绝含 `..` 上跳的路径，防路径遍历（GitHub API 返回的 repo name 若含 `../` 会被拦截）
+- **资源释放**：`GitHubService` / `LibGit2GitService` / `InMemoryCredentialStore` / `MainViewModel` 均实现 `IDisposable`；`LibGit2GitService` 用 `_disposed` 卫语句 + finalizer 兜底；`GitHubService.Dispose` 清空 `_token` 缩短 PAT 留存；`InMemoryCredentialStore.Dispose` 清空字典解除引用
+- **关闭协调**：`MainViewModel` 持应用级 `CancellationTokenSource`，`App.OnExit` 先 `MainViewModel.Dispose()`（Cancel 所有长跑操作）再 `_services.Dispose()`，杜绝后台任务访问已释放的 `_repo` 导致 `ObjectDisposedException`
 - `DiscardWorkspaceChanges` 按文件状态分流（未跟踪→删除，已跟踪→还原），收集所有失败路径，不静默吞异常
+- **可访问性**：侧栏图标按钮（新建分支/远程管理/Fetch/Push 等）补 `AutomationProperties.Name`，屏幕阅读器可朗读
 
 ---
 
@@ -282,6 +319,22 @@ services.AddSingleton<MyViewModel>();
 ---
 
 ## 📋 变更记录
+
+### 2026-06-18
+
+#### 🛠 加固：代码审查第 2 批整改（数据安全 / 关闭时序 / 异步正确性 / 性能）
+
+对三方交叉代码审查（自审 + 另一 AI 复核）确认的 P0/P1 问题集中修复，重点防御远程数据丢失与退出崩溃。
+
+- **Push 强推失效（P0）**：`LibGit2GitService.Push` 的 refspec 前导 `+`（允许非快进覆盖）此前**无条件**写入，导致所有普通 push 都静默强推、可能覆盖远程他人提交——这是最严重的数据安全缺陷。改为严格按 `force` 开关决定（`force ? "+" : ""`），并新增回归测试 `PushForceBehaviorTests`（用本地 bare remote 构造非快进分叉，断言 `force:false` 抛 `GitServiceException` 且**远程引用未被覆盖**，`force:true` 才覆盖）。
+- **关闭时序（P0）**：侧栏 Fetch/Push 此前传 `cancellationToken: default` 且无 `IsRepositoryOpen` 前置检查，应用关闭/切仓库时无法及时取消，存在访问已释放 `_repo` 的崩溃风险。`IRefreshCoordinator` 新增 `CancellationToken` 属性，子 VM 复用应用级令牌并静默 `OperationCanceledException`。
+- **`Dispose` 非阻塞（P0）**：`LibGit2GitService.Dispose` 改用 `Monitor.TryEnter(_repoLock, 5s)`——后台网络操作持锁时不再无限阻塞应用退出；超时则交进程退出回收 native 句柄。
+- **`async void` 异步兜底（P1）**：`MainViewModel.Receive(OpenRemoteManagerRequestedMessage)` 的 `async void` 未处理异常会冒泡 `DispatcherUnhandledException` 致崩溃（修正原先「Messenger 会捕获」的错误注释），补 try/catch。
+- **去重状态扫描（P1）**：`Summarize(int? pendingChanges)` 接受预计算计数，`RefreshAllAsync` 先 `GetStatus` 再复用 `status.Count`，消除大仓库刷新时 `RetrieveStatus` 的第二次全工作区扫描。
+- **窗口层脱敏（P1）**：`RemoteManagementWindow` / `GitHubBrowserWindow` 的所有状态栏错误消息统一经 `UrlHelper.RedactUrl`，与 VM 层一致，防 token/凭据 URL 经 LibGit2Sharp 错误消息泄漏。
+- **透明偏离**：原计划给 `Revert` 加 `ConfirmDanger`，对照 CLAUDE.md 复核后撤回——`git revert` 非破坏性（创建反向提交、不重写历史），不在 CLAUDE.md 列出的四类破坏性操作内；现状代码已合规。
+- **影响文件**：`Services/LibGit2GitService.Network.cs`、`Services/LibGit2GitService.cs`、`Services/LibGit2GitService.Misc.cs`、`Services/IGitService.cs`、`Services/IRefreshCoordinator.cs`、`Services/RemoteManagementWindow.xaml.cs`、`Services/GitHubBrowserWindow.xaml.cs`、`ViewModels/MainViewModel.cs`、`ViewModels/RepositorySidebarViewModel.cs`、`GitVisualizer.Tests/PushForceBehaviorTests.cs`(新)。
+- **验证**：`dotnet build` 0 警告 0 错误；`dotnet test GitVisualizer.Tests/GitVisualizer.Tests.csproj` 44/44 通过（42 既有 + 2 新增）。
 
 ### 2026-06-16
 

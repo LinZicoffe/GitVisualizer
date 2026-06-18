@@ -230,16 +230,16 @@ public partial class MainViewModel : ObservableObject, IRefreshCoordinator, IRem
             // Phase 1：后台线程 —— 所有 Git 读取 + 纯计算
             var snapshot = await Task.Run(() =>
             {
-                var info = _git.Summarize();
+                // P1：先取工作区状态（一次全量 RetrieveStatus 扫描），再把计数复用给 Summarize，
+                // 避免原先 Summarize 与 GetStatus 各扫一遍导致大仓库刷新时双倍磁盘 IO。
+                var status = _git.GetStatus();
+                var info = _git.Summarize(status.Count);
 
                 // Sidebar
                 var branches = _git.GetBranches().ToList();
                 var tags = _git.GetTags();
                 var stashes = _git.GetStashes();
                 var remotes = _git.GetRemotes();
-
-                // Changes
-                var status = _git.GetStatus();
 
                 // History
                 var commits = _git.GetHistory(historyMaxRows).ToList();
@@ -300,10 +300,19 @@ public partial class MainViewModel : ObservableObject, IRefreshCoordinator, IRem
     }
 
     /// <summary>B 阶段：接收 Sidebar 的远程管理请求，打开对话框。
-    /// async void 是 IMessenger 事件处理器的合法形式（异常会被 Messenger 捕获）。</summary>
+    /// async void 的异常不会回传到 IMessenger，而是冒泡到 DispatcherUnhandledException 导致进程崩溃，
+    /// 故必须在此兜底（修正原先「异常会被 Messenger 捕获」的错误假设）。</summary>
     public async void Receive(OpenRemoteManagerRequestedMessage message)
     {
-        await OpenRemoteManagerAsync();
+        try
+        {
+            await OpenRemoteManagerAsync();
+        }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
+        catch (Exception ex)
+        {
+            _dialogs.Error($"打开远程管理失败：{UrlHelper.RedactUrl(ex.Message)}");
+        }
     }
 
     // ── 远程网络操作（迭代2）──

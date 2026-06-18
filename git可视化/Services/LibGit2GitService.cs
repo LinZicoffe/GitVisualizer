@@ -141,7 +141,16 @@ public sealed partial class LibGit2GitService : IGitService
     {
         // 卫语句：防止多次/并发 Dispose（App.OnExit 与 finalizer 可能都触发）
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        Close();
+
+        // P0：后台网络操作（Fetch/Pull/Push）可能正持有 _repoLock，而 libgit2 native 调用不可中途打断。
+        // 直接 Close() 会无限等待锁，冻结应用退出。此处用有限超时尝试获取锁：
+        // 成功则显式释放 _repo；失败则跳过，交由进程退出回收 native 句柄（libgit2 自身可终结化）。
+        // SuppressFinalize 保证后续 finalizer 不会再次进入并阻塞。
+        if (Monitor.TryEnter(_repoLock, TimeSpan.FromSeconds(5)))
+        {
+            try { CloseCore(); }
+            finally { Monitor.Exit(_repoLock); }
+        }
         GC.SuppressFinalize(this);
     }
 

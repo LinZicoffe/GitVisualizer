@@ -192,12 +192,16 @@ public partial class RepositorySidebarViewModel : ObservableObject
     [RelayCommand]
     private async Task FetchRemoteAsync(RemoteInfo? remote)
     {
-        if (remote is null || _remote is null) return;
+        if (remote is null || _remote is null || !_git.IsRepositoryOpen) return;
+        // P0：复用应用级取消令牌（App 关闭时 Cancel），并静默 OperationCanceledException；
+        // 原先传 default 使关闭/切仓库时的取消无法及时生效，存在访问已释放 _repo 的崩溃风险。
+        var ct = _coordinator?.CancellationToken ?? default;
         try
         {
-            await _remote.FetchAsync(remote.Name, prune: false, progress: null, cancellationToken: default);
-            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
+            await _remote.FetchAsync(remote.Name, prune: false, progress: null, cancellationToken: ct);
+            await (_coordinator?.RefreshAsync(ct) ?? Task.CompletedTask);
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
             _dialogs.Error($"抓取失败：{UrlHelper.RedactUrl(ex.Message)}");
@@ -207,12 +211,14 @@ public partial class RepositorySidebarViewModel : ObservableObject
     [RelayCommand]
     private async Task PushRemoteAsync(RemoteInfo? remote)
     {
-        if (remote is null || _remote is null) return;
+        if (remote is null || _remote is null || !_git.IsRepositoryOpen) return;
+        var ct = _coordinator?.CancellationToken ?? default;
         try
         {
-            await _remote.PushAsync(remote.Name, branchName: null, force: false, progress: null, cancellationToken: default);
-            await (_coordinator?.RefreshAsync() ?? Task.CompletedTask);
+            await _remote.PushAsync(remote.Name, branchName: null, force: false, progress: null, cancellationToken: ct);
+            await (_coordinator?.RefreshAsync(ct) ?? Task.CompletedTask);
         }
+        catch (OperationCanceledException) { /* 关闭/取消：静默 */ }
         catch (Exception ex)
         {
             _dialogs.Error($"推送失败：{UrlHelper.RedactUrl(ex.Message)}");

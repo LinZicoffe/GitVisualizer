@@ -143,7 +143,8 @@ public interface IGitService : IDisposable
 
     // —— 仓库摘要 ——
 
-    RepositoryInfo Summarize();
+    /// <summary>仓库摘要。<paramref name="pendingChanges"/> 提供预计算的待处理改动数，避免内部重复 RetrieveStatus 扫描；null 表示自行扫描。</summary>
+    RepositoryInfo Summarize(int? pendingChanges = null);
 }
 
 public enum ResetMode { Soft, Mixed, Hard, Keep }

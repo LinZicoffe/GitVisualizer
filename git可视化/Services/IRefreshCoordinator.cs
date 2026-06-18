@@ -11,4 +11,10 @@ public interface IRefreshCoordinator
 {
     /// <summary>触发一次完整刷新（后台 Git I/O → 各区域 ApplySnapshot）。</summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 应用级取消令牌（App 关闭时 Cancel）。供子 ViewModel 的长操作（fetch/push 等）
+    /// 复用，确保关闭流程能及时取消后台任务，避免访问已释放资源。
+    /// </summary>
+    CancellationToken CancellationToken { get; }
 }

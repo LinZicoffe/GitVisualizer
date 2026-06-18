@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using GitVisualizer.Helpers;
 using GitVisualizer.Models;
 using WpfButton = System.Windows.Controls.Button;
 
@@ -89,7 +90,7 @@ public sealed partial class GitHubBrowserWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Status = $"克隆失败：{ex.Message}";
+            Status = $"克隆失败：{UrlHelper.RedactUrl(ex.Message)}";
         }
     }
 
@@ -105,7 +106,7 @@ public sealed partial class GitHubBrowserWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Status = $"加载失败：{ex.Message}";
+            Status = $"加载失败：{UrlHelper.RedactUrl(ex.Message)}";
         }
     }
 
@@ -145,8 +146,8 @@ public sealed partial class GitHubBrowserWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Status = $"创建失败：{ex.Message}";
-            _dialogs.Error($"创建仓库失败：{ex.Message}");
+            Status = $"创建失败：{UrlHelper.RedactUrl(ex.Message)}";
+            _dialogs.Error($"创建仓库失败：{UrlHelper.RedactUrl(ex.Message)}");
         }
     }
 

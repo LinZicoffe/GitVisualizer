@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using GitVisualizer.Helpers;
 
 namespace GitVisualizer.Services;
 
@@ -62,7 +63,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
         }
         catch (Exception ex)
         {
-            Status = $"加载失败：{ex.Message}";
+            Status = $"加载失败：{UrlHelper.RedactUrl(ex.Message)}";
         }
     }
 
@@ -78,7 +79,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
             Status = $"已添加远程：{name}";
             Reload();
         }
-        catch (Exception ex) { Status = $"添加失败：{ex.Message}"; }
+        catch (Exception ex) { Status = $"添加失败：{UrlHelper.RedactUrl(ex.Message)}"; }
     }
 
     private void RemoveRemote_Click(object sender, RoutedEventArgs e)
@@ -91,7 +92,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
             Status = $"已删除远程：{SelectedRemote.Name}";
             Reload();
         }
-        catch (Exception ex) { Status = $"删除失败：{ex.Message}"; }
+        catch (Exception ex) { Status = $"删除失败：{UrlHelper.RedactUrl(ex.Message)}"; }
     }
 
     private void RenameRemote_Click(object sender, RoutedEventArgs e)
@@ -105,7 +106,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
             Status = $"已重命名：{SelectedRemote.Name} → {newName}";
             Reload();
         }
-        catch (Exception ex) { Status = $"重命名失败：{ex.Message}"; }
+        catch (Exception ex) { Status = $"重命名失败：{UrlHelper.RedactUrl(ex.Message)}"; }
     }
 
     private void SetUrl_Click(object sender, RoutedEventArgs e)
@@ -119,7 +120,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
             Status = $"已更新 URL：{SelectedRemote.Name}";
             Reload();
         }
-        catch (Exception ex) { Status = $"修改失败：{ex.Message}"; }
+        catch (Exception ex) { Status = $"修改失败：{UrlHelper.RedactUrl(ex.Message)}"; }
     }
 
     private void Fetch_Click(object sender, RoutedEventArgs e) => _ = DoNetworkActionAsync("fetch");
@@ -141,7 +142,7 @@ public sealed partial class RemoteManagementWindow : Window, INotifyPropertyChan
         }
         catch (Exception ex)
         {
-            Status = $"{action} 失败：{ex.Message}";
+            Status = $"{action} 失败：{UrlHelper.RedactUrl(ex.Message)}";
         }
     }
 
