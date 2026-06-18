@@ -1,3 +1,4 @@
+using GitVisualizer.Helpers;
 using GitVisualizer.Models;
 
 namespace GitVisualizer.Services;
@@ -159,4 +160,8 @@ public sealed class RemoteInfo
 
     public IReadOnlyList<string> FetchRefSpecs { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> PushRefSpecs { get; init; } = Array.Empty<string>();
+
+    /// <summary>用于只读显示的脱敏 URL（剥离内嵌 userinfo，避免 token 明文出现在列表/侧栏）。
+    /// 编辑入口（Prompt 默认值）仍用 <see cref="Url"/>：编辑需要真实值，脱敏值写回会破坏 URL。</summary>
+    public string RedactedUrl => UrlHelper.RedactUrl(Url);
 }

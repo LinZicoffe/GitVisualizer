@@ -97,7 +97,7 @@
                                                Command="{Binding DataContext.PushRemoteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                CommandParameter="{Binding}"/>
                                 </StackPanel>
-                                <TextBlock Text="{Binding Url}" Opacity="0.6" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding RedactedUrl}" Opacity="0.6" FontSize="11" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Border>
                     </DataTemplate>

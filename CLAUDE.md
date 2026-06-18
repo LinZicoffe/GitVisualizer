@@ -40,7 +40,7 @@ GitVisualizer 是基于 **WPF + LibGit2Sharp** 的 Windows 桌面 Git 图形客�
 | 接口 | 职责 |
 |---|---|
 | `IGitService` | 本地 Git 操作（核心抽象，partial 实现，`IDisposable`） |
-| `IDialogService` | 对话框：`ConfirmDanger` / `Inform` / `Error` / `Prompt` / `PromptIdentity` / `PromptCredential` / `PromptGitHubToken` |
+| `IDialogService` | 对话框：`Confirm`（普通二次确认）/ `ConfirmDanger`（破坏性确认）/ `Inform` / `Error` / `Prompt` / `PromptIdentity` / `PromptCredential` / `PromptGitHubToken` |
 | `IGitHubService` | GitHub REST API（实现 `GitHubService : IDisposable`，释放 `HttpClient`） |
 | `ICredentialStore` | PAT 凭据存储（`InMemoryCredentialStore` 线程安全；登录后写入，供 Push/Fetch 复用） |
 | `Helpers/UrlHelper`（静态） | 远程 URL host 提取 / HTTPS-only 校验 / 错误脱敏。**VM 层解析 host 必须用它，不得依赖 `LibGit2GitService`（DIP）。** |
@@ -154,6 +154,8 @@ dotnet test GitVisualizer.Tests/GitVisualizer.Tests.csproj
 - **子 VM 长操作复用应用级 CT**：`IRefreshCoordinator` 暴露 `CancellationToken`（`App.OnExit` 时 Cancel）。侧栏 fetch/push 等命令**必须**复用它并在 `OperationCanceledException` 静默，与 Clone/Fetch/Pull/Push 取消语义一致。
 - **去重 `RetrieveStatus` 扫描**：`RefreshAllAsync` 先 `GetStatus()` 再把 `status.Count` 传给 `Summarize(int? pendingChanges)`，避免两次全工作区扫描。独立调用 `Summarize()`（Open/Clone/Init）不传值则自行扫描。
 - **窗口层错误消息脱敏**：`RemoteManagementWindow` / `GitHubBrowserWindow` 的状态栏错误消息**必须**经 `UrlHelper.RedactUrl`，与 VM 层一致。
+- **远程 URL 显示脱敏**：远程 URL 的**只读显示**（远程管理列表 / 侧栏列表的 `TextBlock`）**必须**绑定 `RemoteInfo.RedactedUrl`（剥离 userinfo），**禁止**直接绑 `Url`——历史遗留的含 token URL 会明文泄漏。但**编辑入口**（`SetRemoteUrl` 的 Prompt 默认值）用真实 `Url`：编辑需要真实值，脱敏值写回会破坏 URL。
+- **Revert 用普通 Confirm**：`git revert` 非破坏性（创建反向提交、不重写历史），与 Soft/Mixed reset 同级——加**普通 `IDialogService.Confirm`** 二次确认，**不用 `ConfirmDanger`**（`ConfirmDanger` 仅限 Hard / 删分支 / 清未跟踪 / 丢弃改动 4 类不可逆操作）。新增同类「非破坏但扰动工作区」的操作同理分级。
 - **测试项目未在 .sln**（见命令坑 1）。
 
 ## MCP 工具使用（Roslyn LSP）

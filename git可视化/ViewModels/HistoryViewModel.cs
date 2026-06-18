@@ -100,6 +100,11 @@ public partial class HistoryViewModel : ObservableObject
     private async Task RevertHereAsync()
     {
         if (SelectedCommit is null || !_git.IsRepositoryOpen) return;
+        // Revert 创建新提交、不改写历史，属「非破坏性但会扰动工作区」（冲突需手动解决）。
+        // 按 CLAUDE.md 危险等级分层：ConfirmDanger 仅限不可逆数据丢失（Hard/删分支/清未跟踪/丢弃改动），
+        // Revert 与 Soft/Mixed reset 同级，故用普通 Confirm 而非 ConfirmDanger，避免过度确认。
+        if (!_dialogs.Confirm($"确认 Revert 提交 {SelectedCommit.ShaShort}？将创建一个逆向提交，若产生冲突需手动解决。"))
+            return;
         try
         {
             _git.RevertCommit(SelectedCommit.Sha);

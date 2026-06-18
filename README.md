@@ -270,6 +270,7 @@ services.AddSingleton<MyViewModel>();
   - **`file://` 协议**（克隆流程不应访问本地 file URI，请用「打开仓库」）
   - 大小写混合 scheme 绕过、IDN 同形 host（由 `Uri` 规范化覆盖）
 - **错误脱敏**：所有远程操作（Clone / Fetch / Pull / Push / AddRemote）的异常消息经 `UrlHelper.RedactUrl` 剥离内嵌凭据后再展示，避免 `.git/config` 残留的含 token URL 经 LibGit2Sharp 错误消息弹窗泄漏；`RemoteManagementWindow` / `GitHubBrowserWindow` 的状态栏错误消息同样脱敏
+- **远程 URL 显示脱敏**：远程管理列表与侧栏列表的只读显示绑定 `RemoteInfo.RedactedUrl`（剥离内嵌 userinfo），避免历史遗留的含 token URL 明文出现在界面；编辑入口（改 URL 的 Prompt 默认值）仍用真实 `Url`——编辑需要真实值，脱敏值写回会破坏 URL
 - **Push 非快进保护**：普通 push（`force:false`）对非快进远程会**失败而非覆盖**，只有显式 force push 才改写远程历史——refspec 前导 `+`（允许非快进）严格由 `force` 开关决定，回归测试 `PushForceBehaviorTests` 守护
 - **克隆目标路径校验**：`LibGit2GitService.Clone` 经 `EnsureSafeDestPath` 拒绝含 `..` 上跳的路径，防路径遍历（GitHub API 返回的 repo name 若含 `../` 会被拦截）
 - **资源释放**：`GitHubService` / `LibGit2GitService` / `InMemoryCredentialStore` / `MainViewModel` 均实现 `IDisposable`；`LibGit2GitService` 用 `_disposed` 卫语句 + finalizer 兜底；`GitHubService.Dispose` 清空 `_token` 缩短 PAT 留存；`InMemoryCredentialStore.Dispose` 清空字典解除引用
@@ -332,8 +333,9 @@ services.AddSingleton<MyViewModel>();
 - **`async void` 异步兜底（P1）**：`MainViewModel.Receive(OpenRemoteManagerRequestedMessage)` 的 `async void` 未处理异常会冒泡 `DispatcherUnhandledException` 致崩溃（修正原先「Messenger 会捕获」的错误注释），补 try/catch。
 - **去重状态扫描（P1）**：`Summarize(int? pendingChanges)` 接受预计算计数，`RefreshAllAsync` 先 `GetStatus` 再复用 `status.Count`，消除大仓库刷新时 `RetrieveStatus` 的第二次全工作区扫描。
 - **窗口层脱敏（P1）**：`RemoteManagementWindow` / `GitHubBrowserWindow` 的所有状态栏错误消息统一经 `UrlHelper.RedactUrl`，与 VM 层一致，防 token/凭据 URL 经 LibGit2Sharp 错误消息泄漏。
-- **透明偏离**：原计划给 `Revert` 加 `ConfirmDanger`，对照 CLAUDE.md 复核后撤回——`git revert` 非破坏性（创建反向提交、不重写历史），不在 CLAUDE.md 列出的四类破坏性操作内；现状代码已合规。
-- **影响文件**：`Services/LibGit2GitService.Network.cs`、`Services/LibGit2GitService.cs`、`Services/LibGit2GitService.Misc.cs`、`Services/IGitService.cs`、`Services/IRefreshCoordinator.cs`、`Services/RemoteManagementWindow.xaml.cs`、`Services/GitHubBrowserWindow.xaml.cs`、`ViewModels/MainViewModel.cs`、`ViewModels/RepositorySidebarViewModel.cs`、`GitVisualizer.Tests/PushForceBehaviorTests.cs`(新)。
+- **Revert 确认分级**：原计划给 `Revert` 加 `ConfirmDanger`，复核后改为**普通 `Confirm`**——`git revert` 非破坏性（创建反向提交、不重写历史），与 Soft/Mixed reset 同级，按危险分层不应升至 `ConfirmDanger`（仅 Hard / 删分支 / 清未跟踪 / 丢弃改动 4 类不可逆操作），但仍加普通二次确认以防误点触发冲突。
+- **远程 URL 显示入口脱敏（复核补强）**：审查指出上一批只堵了「错误消息泄漏」、漏了「显示入口泄漏」——远程管理列表 / 侧栏列表原本直接绑 `RemoteInfo.Url`，历史遗留的含 token URL 会明文显示。补 `RemoteInfo.RedactedUrl` 只读属性，2 处只读 `TextBlock` 改绑它；编辑入口 Prompt 默认值保持真实 `Url`。
+- **影响文件**：`Services/LibGit2GitService.Network.cs`、`Services/LibGit2GitService.cs`、`Services/LibGit2GitService.Misc.cs`、`Services/IGitService.cs`、`Services/IRefreshCoordinator.cs`、`Services/RemoteManagementWindow.xaml(.cs)`、`Services/GitHubBrowserWindow.xaml.cs`、`Views/SidebarView.xaml`、`ViewModels/MainViewModel.cs`、`ViewModels/RepositorySidebarViewModel.cs`、`ViewModels/HistoryViewModel.cs`、`GitVisualizer.Tests/PushForceBehaviorTests.cs`(新)。
 - **验证**：`dotnet build` 0 警告 0 错误；`dotnet test GitVisualizer.Tests/GitVisualizer.Tests.csproj` 44/44 通过（42 既有 + 2 新增）。
 
 ### 2026-06-16
