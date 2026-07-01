@@ -77,19 +77,19 @@ public sealed class RemoteOperationsService : IRemoteOperationsService
 
     /// <summary>
     /// 确保指定远程的凭据已就绪（UI 线程预获取，避免后台线程弹窗死锁）。
-    /// 方法体内均为同步逻辑（读 remote、弹模态框），无 await，故以返回 Task 的同步形式实现，
-    /// 避免无意义的 <c>async/await Task.CompletedTask</c> 死代码。
+    /// P0-2：GetRemotes 内部 lock(_repoLock) 在网络操作持锁时会导致 UI 冻结，
+    /// 故包装到 Task.Run 中异步执行。弹模态框仍须在 UI 线程（await 回归）。
     /// </summary>
-    public Task EnsureCredentialAsync(string remoteName)
+    public async Task EnsureCredentialAsync(string remoteName)
     {
         RemoteInfo? remote = null;
-        try { remote = _git.GetRemotes().FirstOrDefault(r => r.Name == remoteName); }
+        try { remote = (await Task.Run(() => _git.GetRemotes())).FirstOrDefault(r => r.Name == remoteName); }
         catch (GitServiceException) { /* 仓库未就绪：跳过凭据预取，不阻塞后续网络操作 */ }
 
-        if (remote is null) return Task.CompletedTask;
+        if (remote is null) return;
         // 通过 UrlHelper 解析 host，而非依赖具体类 LibGit2GitService（DIP）。
         var host = UrlHelper.ExtractHost(remote.Url);
-        if (string.IsNullOrEmpty(host)) return Task.CompletedTask;
+        if (string.IsNullOrEmpty(host)) return;
 
         if (_credentials.Get(host) is null)
         {
@@ -97,23 +97,21 @@ public sealed class RemoteOperationsService : IRemoteOperationsService
             if (cred is null) throw new GitServiceException("用户取消了凭据输入。");
             _credentials.Set(host, new GitCredential(cred.Value.username, cred.Value.token));
         }
-        return Task.CompletedTask;
     }
 
     /// <summary>当前分支的上游远程凭据（Pull 用）。</summary>
-    private Task EnsureCredentialForCurrentUpstreamAsync()
+    private async Task EnsureCredentialForCurrentUpstreamAsync()
     {
         string? upstreamRemote = null;
         try
         {
             // 读取当前分支的 tracked remote 名 —— 借助 GetBranches
-            var head = _git.GetBranches().FirstOrDefault(b => b.IsHead);
+            var head = (await Task.Run(() => _git.GetBranches())).FirstOrDefault(b => b.IsHead);
             upstreamRemote = head?.Upstream?.Split('/', StringSplitOptions.None).FirstOrDefault();
         }
         catch (GitServiceException) { /* 仓库未就绪：跳过 */ }
 
-        return string.IsNullOrEmpty(upstreamRemote)
-            ? Task.CompletedTask
-            : EnsureCredentialAsync(upstreamRemote);
+        if (!string.IsNullOrEmpty(upstreamRemote))
+            await EnsureCredentialAsync(upstreamRemote);
     }
 }

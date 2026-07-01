@@ -76,24 +76,6 @@ public sealed partial class LibGit2GitService
         }
     }
 
-    public IReadOnlyList<RemoteInfo> GetRemotes()
-    {
-        lock (_repoLock)
-        {
-            var repo = Repo;
-            return repo.Network.Remotes
-                .Select(r => new RemoteInfo
-                {
-                    Name = r.Name,
-                    Url = r.Url ?? string.Empty,
-                    PushUrl = r.PushUrl ?? r.Url ?? string.Empty,
-                    FetchRefSpecs = r.FetchRefSpecs.Select(s => s.Specification).ToList(),
-                    PushRefSpecs = r.PushRefSpecs.Select(s => s.Specification).ToList()
-                })
-                .ToList();
-        }
-    }
-
     private static List<DiffEntryModel> BuildDiffEntries(TreeChanges changes, Patch patch)
     {
         // 保存 PatchEntryChanges 而非纯字符串，以便直接取 LinesAdded/LinesDeleted

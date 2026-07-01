@@ -116,6 +116,7 @@ public sealed partial class LibGit2GitService
                 ResetMode.Soft => LibGit2Sharp.ResetMode.Soft,
                 ResetMode.Mixed => LibGit2Sharp.ResetMode.Mixed,
                 ResetMode.Hard => LibGit2Sharp.ResetMode.Hard,
+                // Keep：LibGit2Sharp 0.31.0 未提供 ResetMode.Keep，回退为 Mixed（保留未提交的本地修改）
                 _ => LibGit2Sharp.ResetMode.Mixed
             };
             repo.Reset(libgitMode, commit);

@@ -177,7 +177,9 @@ public partial class RepositorySidebarViewModel : ObservableObject
     private async Task RemoveRemoteAsync(RemoteInfo? remote)
     {
         if (remote is null || !_git.IsRepositoryOpen) return;
-        if (!_dialogs.ConfirmDanger($"确认删除远程 {remote.Name}？相关 fetch/push 配置将一并移除。")) return;
+        // 删除远程仅移除本地配置，可随时 git remote add 还原，不属于不可逆数据丢失。
+        // 按危险分级降为普通 Confirm（与 Revert 同级），ConfirmDanger 仅限 Hard/删分支/清未跟踪/丢弃改动。
+        if (!_dialogs.Confirm($"确认删除远程 {remote.Name}？相关 fetch/push 配置将一并移除。")) return;
         try
         {
             _git.RemoveRemote(remote.Name);
@@ -226,7 +228,7 @@ public partial class RepositorySidebarViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ManageRemotesAsync()
+    private void ManageRemotes()
     {
         // 经消息请求主 VM 打开远程管理对话框（需 IRemoteManagerHost，仅主 VM 可实现），
         // 避免 Sidebar 反向依赖 MainViewModel。

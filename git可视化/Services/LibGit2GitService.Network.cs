@@ -11,6 +11,7 @@ public sealed partial class LibGit2GitService
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new GitServiceException("远程名称不能为空。");
+        ValidateRemoteName(name);
         // P0-B：URL 安全校验（HTTPS-only + 无内嵌凭据）
         ValidateRemoteUrl(url);
 
@@ -41,10 +42,29 @@ public sealed partial class LibGit2GitService
         }
     }
 
+    public IReadOnlyList<RemoteInfo> GetRemotes()
+    {
+        lock (_repoLock)
+        {
+            var repo = Repo;
+            return repo.Network.Remotes
+                .Select(r => new RemoteInfo
+                {
+                    Name = r.Name,
+                    Url = r.Url ?? string.Empty,
+                    PushUrl = r.PushUrl ?? r.Url ?? string.Empty,
+                    FetchRefSpecs = r.FetchRefSpecs.Select(s => s.Specification).ToList(),
+                    PushRefSpecs = r.PushRefSpecs.Select(s => s.Specification).ToList()
+                })
+                .ToList();
+        }
+    }
+
     public void RenameRemote(string oldName, string newName)
     {
         if (string.IsNullOrWhiteSpace(newName))
             throw new GitServiceException("新远程名称不能为空。");
+        ValidateRemoteName(newName);
 
         lock (_repoLock)
         {
@@ -287,5 +307,17 @@ public sealed partial class LibGit2GitService
                 Password = cred.Token
             };
         };
+    }
+
+    /// <summary>
+    /// 校验远程名称只含安全字符（字母/数字/点/下划线/连字符/斜杠），
+    /// 拒绝以连字符开头或包含空格/特殊字符的名称，防止污染 .git/config。
+    /// </summary>
+    private static void ValidateRemoteName(string name)
+    {
+        // P2-05：仅允许 [a-zA-Z0-9._/-]，首字符必须为字母或数字
+        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-zA-Z0-9][a-zA-Z0-9._\-/]*$"))
+            throw new GitServiceException(
+                $"远程名称 \"{name}\" 包含非法字符。仅允许字母、数字、点、下划线、连字符、斜杠，且不能以连字符开头。");
     }
 }

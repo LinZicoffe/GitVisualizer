@@ -9,17 +9,18 @@ namespace GitVisualizer.Services;
 
 public sealed class DialogService : IDialogService
 {
-    private static Window ActiveWindow => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current.MainWindow;
+    private static Window ActiveWindow => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current.MainWindow ?? throw new InvalidOperationException("应用程序窗口尚未初始化。");
 
     public string? PickFolder(string? description = null)
     {
+        var owner = ActiveWindow;
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
         {
             Description = description ?? "选择文件夹",
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true
         };
-        return dlg.ShowDialog(new Win32Window(ActiveWindow)) == System.Windows.Forms.DialogResult.OK
+        return dlg.ShowDialog(new Win32Window(owner)) == System.Windows.Forms.DialogResult.OK
             ? dlg.SelectedPath
             : null;
     }

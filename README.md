@@ -321,6 +321,25 @@ services.AddSingleton<MyViewModel>();
 
 ## 📋 变更记录
 
+### 2026-07-01
+
+#### 🛠 加固：三轮代码审查整改（线程安全 / 资源管理 / 危险分级 / 代码规范）
+
+对四代理并行深度审查（覆盖 30+ 源文件，发现 ~40 项）进行分轮修复，重点解决线程阻塞、凭据预取死锁与危险操作分级不一致。
+
+- **凭据预取 UI 冻结（P0）**：`RemoteOperationsService.EnsureCredentialAsync` 原先在 UI 线程同步调用 `_git.GetRemotes()`，后台网络操作持锁时导致 UI 冻结。改为 `await Task.Run(() => _git.GetRemotes())` 异步执行；`EnsureCredentialForCurrentUpstreamAsync` 同理改为 `await Task.Run(() => _git.GetBranches())`。
+- **公共方法移至正确 partial 文件（P2）**：`GetRemotes()` 从 `LibGit2GitService.Diff.cs` 移至 `LibGit2GitService.Network.cs`，与 partial 职责划分一致。
+- **命令命名修正（P2）**：`ManageRemotesAsync`（void）→ `ManageRemotes`，遵循「仅 `async Task` 方法用 `Async` 后缀」的约定。
+- **危险操作分级修正（P2）**：三处删除远程操作从 `ConfirmDanger` 降为普通 `Confirm`——删除远程仅移除本地配置、可随时 `git remote add` 还原，不属于不可逆数据丢失。`ConfirmDanger` 严格限定为 Hard / 删分支 / 清未跟踪 / 丢弃改动四类。
+- **远程名称安全校验（P2）**：新增 `ValidateRemoteName()` 正则校验（仅允许 `[a-zA-Z0-9][a-zA-Z0-9._\\-]*`），防止特殊字符污染 `.git/config`。窗口层与服务层双重防护。
+- **ResetMode.Keep 文档化（P2）**：`Reset` 方法添加注释说明 LibGit2Sharp 0.31 未提供 `Keep` 模式，回退为 `Mixed`。
+- **DialogService 空引用防护（P2）**：`ActiveWindow` 属性尾部分支 `MainWindow` 之后加 `?? throw new InvalidOperationException(...)`，防止启动竞态下 `Win32Window(null)` 崩溃。
+- **About 对话框文本更新**：版本描述从「迭代 1」更新为「迭代 2：仓库管理 · 状态暂存 · 提交 · 分支 · 历史图 · Diff · 远程协作 · GitHub 集成」。
+- **影响文件**：`Services/LibGit2GitService.Network.cs`、`Services/LibGit2GitService.Diff.cs`、`Services/LibGit2GitService.Misc.cs`、`Services/RemoteOperationsService.cs`、`Services/RemoteManagementWindow.xaml.cs`、`Services/DialogService.cs`、`ViewModels/RepositorySidebarViewModel.cs`、`MainWindow.xaml.cs`。
+- **验证**：`dotnet build git可视化.sln` 0 警告 0 错误。
+
+**设计权衡说明**：Fetch/Pull/Push 在网络传输期间持有 `_repoLock` 是本项目已知的设计权衡——libgit2 `Repository` 非线程安全，将网络移出锁会导致并发访问风险。当前用后台 `Task.Run` + `Dispose` 超时释放作为缓解，重构为细粒度锁计划纳入迭代 3。
+
 ### 2026-06-18
 
 #### 🛠 加固：代码审查第 2 批整改（数据安全 / 关闭时序 / 异步正确性 / 性能）
