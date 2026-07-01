@@ -6,8 +6,10 @@
                  Title="{Binding WindowTitle}"
                  Width="1280" Height="820"
                  MinWidth="960" MinHeight="600"
+                 Icon="/Assets/icon.ico"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
+                 WindowCornerPreference="Round"
                  WindowStartupLocation="CenterScreen">
 
     <Grid>
@@ -18,7 +20,8 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="{Binding WindowTitle}">
+        <ui:TitleBar Grid.Row="0" Title="{Binding WindowTitle}"
+                     Foreground="White">
             <ui:TitleBar.Icon>
                 <ui:ImageIcon />
             </ui:TitleBar.Icon>
